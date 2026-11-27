@@ -93,6 +93,12 @@ class EnvelopeFundsHelperTests(unittest.TestCase):
         )
         self.assertEqual(res["people_entitled_display"], "0 (of 5 declared)")
 
+    def test_python_repr_single_quote_batch_string_supported(self):
+        rows = [{"entitlement": 50.0} for _ in range(10)] + [
+            {"entitlement": 0.0} for _ in range(3)
+        ]
+        self.assertEqual(parse_entitled_count_from_batches([str(rows)]), 10)
+
     def test_rounding_and_currency_formatting(self):
         self.assertEqual(format_quantity_with_unit(500.0, "UGX"), "500 UGX")
         self.assertEqual(format_quantity_with_unit(1234.5, "UGX"), "1,234.50 UGX")

@@ -1,3 +1,4 @@
+import ast
 import json
 import re
 from typing import Iterable, Optional, Union
@@ -6,10 +7,11 @@ from typing import Iterable, Optional, Union
 def parse_entitled_count_from_batches(
     batch_disbursements_list: Iterable[Union[str, list, None]],
 ) -> Optional[int]:
-    """Count disbursement rows with entitlement > 0 across batch JSON payloads.
+    """Count disbursement rows with entitlement > 0 across batch payloads.
 
-    Returns None when no batch payloads are available (so callers never
-    display a misleading zero).
+    Accepts JSON strings, Python-repr list strings (as stored by Odoo's
+    G2PAPIDisbursementBatchLine), or parsed lists. Returns None when no
+    batch payloads are available (so callers never display a misleading zero).
     """
     batches = [b for b in batch_disbursements_list if b not in (None, "", [])]
     if not batches:
@@ -23,7 +25,10 @@ def parse_entitled_count_from_batches(
             try:
                 items = json.loads(raw)
             except (ValueError, TypeError):
-                continue
+                try:
+                    items = ast.literal_eval(raw)
+                except (ValueError, SyntaxError, TypeError):
+                    continue
         if not isinstance(items, list):
             continue
         for item in items:
