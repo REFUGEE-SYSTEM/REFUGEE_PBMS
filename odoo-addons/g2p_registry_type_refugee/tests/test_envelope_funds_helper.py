@@ -61,12 +61,37 @@ class EnvelopeFundsHelperTests(unittest.TestCase):
             total_disbursement_quantity_declared="14 1",
             funds_blocked_with_bank=None,
             entitled_count=entitled,
+            benefit_code_mnemonic="Wheelchair",
         )
         self.assertEqual(res["people_entitled_display"], "14 (of 14 declared)")
-        self.assertEqual(res["total_fund_display"], "14 1")
+        self.assertEqual(res["total_fund_display"], "14 units (Wheelchair)")
         self.assertEqual(res["blocked_fund_label"], "Blocked fund")
         self.assertEqual(res["blocked_fund_display"], "N/A (in-kind)")
         self.assertIsNone(res["remaining_fund_display"])
+
+        res_no_mnemonic = compute_envelope_entitlement_and_funds(
+            benefit_type="COMMODITY",
+            measurement_unit="",
+            number_of_beneficiaries_declared=14,
+            total_disbursement_quantity_declared=14,
+            funds_blocked_with_bank=None,
+            entitled_count=entitled,
+        )
+        self.assertEqual(res_no_mnemonic["total_fund_display"], "14 units")
+
+    def test_batch_with_zero_entitled_rows_shows_zero_of_declared(self):
+        rows = [{"entitlement": 0.0} for _ in range(5)]
+        entitled = parse_entitled_count_from_batches([json.dumps(rows)])
+        self.assertEqual(entitled, 0)
+        res = compute_envelope_entitlement_and_funds(
+            benefit_type="CASH_DIGITAL",
+            measurement_unit="UGX",
+            number_of_beneficiaries_declared=5,
+            total_disbursement_quantity_declared="0 UGX",
+            funds_blocked_with_bank="PENDING_CHECK",
+            entitled_count=entitled,
+        )
+        self.assertEqual(res["people_entitled_display"], "0 (of 5 declared)")
 
     def test_rounding_and_currency_formatting(self):
         self.assertEqual(format_quantity_with_unit(500.0, "UGX"), "500 UGX")

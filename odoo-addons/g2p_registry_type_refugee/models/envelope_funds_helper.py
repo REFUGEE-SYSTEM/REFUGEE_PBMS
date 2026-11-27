@@ -57,7 +57,12 @@ def parse_numeric_quantity(value: Union[str, int, float, None]) -> Optional[floa
         return None
 
 
-def format_quantity_with_unit(value: float, measurement_unit: Optional[str]) -> str:
+def format_quantity_with_unit(
+    value: float,
+    measurement_unit: Optional[str],
+    benefit_type: Optional[str] = None,
+    benefit_code_mnemonic: Optional[str] = None,
+) -> str:
     """Format a quantity with commas and optional measurement unit/currency."""
     rounded = round(float(value), 2)
     if rounded == int(rounded):
@@ -65,6 +70,12 @@ def format_quantity_with_unit(value: float, measurement_unit: Optional[str]) -> 
     else:
         num_str = f"{rounded:,.2f}"
     unit = (measurement_unit or "").strip()
+    if (benefit_type or "").upper() == "COMMODITY":
+        if not unit or unit.isdigit():
+            unit = "units"
+        base = f"{num_str} {unit}"
+        mnemonic = (benefit_code_mnemonic or "").strip()
+        return f"{base} ({mnemonic})" if mnemonic else base
     return f"{num_str} {unit}" if unit else num_str
 
 
@@ -76,6 +87,7 @@ def compute_envelope_entitlement_and_funds(
     total_disbursement_quantity_declared: Union[str, int, float, None],
     funds_blocked_with_bank: Optional[str],
     entitled_count: Optional[int],
+    benefit_code_mnemonic: Optional[str] = None,
 ) -> dict[str, Optional[str]]:
     """Compute display values for the 'Entitlement and Funds' report section."""
     if entitled_count is None:
@@ -89,7 +101,12 @@ def compute_envelope_entitlement_and_funds(
     if total_qty is None:
         total_fund_display = "Not yet available"
     else:
-        total_fund_display = format_quantity_with_unit(total_qty, measurement_unit)
+        total_fund_display = format_quantity_with_unit(
+            total_qty,
+            measurement_unit,
+            benefit_type=benefit_type,
+            benefit_code_mnemonic=benefit_code_mnemonic,
+        )
 
     is_inkind = (benefit_type or "").upper() == "COMMODITY"
     if is_inkind:

@@ -42,6 +42,7 @@ class DisbursementEnvelopeSummaryWizardExt(models.TransientModel):
 
     @api.depends(
         "disbursement_envelope_id",
+        "benefit_code_mnemonic",
         "benefit_type",
         "measurement_unit",
         "number_of_beneficiaries_declared",
@@ -74,6 +75,7 @@ class DisbursementEnvelopeSummaryWizardExt(models.TransientModel):
                 total_disbursement_quantity_declared=rec.total_disbursement_quantity_declared,
                 funds_blocked_with_bank=rec.funds_blocked_with_bank,
                 entitled_count=entitled_count,
+                benefit_code_mnemonic=rec.benefit_code_mnemonic,
             )
             rec.people_entitled_display = computed["people_entitled_display"]
             rec.total_fund_display = computed["total_fund_display"]
