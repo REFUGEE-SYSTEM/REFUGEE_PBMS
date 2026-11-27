@@ -4,7 +4,7 @@
         id="print_disbursement_envelope_summary_entitlement_funds"
         inherit_id="g2p_pbms.print_disbursement_envelope_summary"
     >
-        <xpath expr="//tr[th/h3[text()='Funds Available With Bank']]" position="before">
+        <xpath expr="//tr[td//span[@t-esc='doc.total_disbursement_quantity_received']]" position="after">
             <!-- Entitlement and Funds -->
             <tr>
                 <th colspan="2"><h3>Entitlement and Funds</h3></th>

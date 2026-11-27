@@ -54,10 +54,10 @@ class DisbursementEnvelopeSummaryWizardExt(models.TransientModel):
         for rec in self:
             batch_payloads = []
             if rec.disbursement_envelope_id:
-                if rec.wizard_id and rec.wizard_id.disbursement_batch_ids:
+                if rec.wizard_id and rec.wizard_id.disbursement_batch_line_ids:
                     batch_payloads = [
                         b.disbursements
-                        for b in rec.wizard_id.disbursement_batch_ids
+                        for b in rec.wizard_id.disbursement_batch_line_ids
                         if b.disbursement_envelope_id == rec.disbursement_envelope_id
                     ]
                 if not batch_payloads:
