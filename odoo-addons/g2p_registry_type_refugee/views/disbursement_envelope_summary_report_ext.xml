@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<odoo noupdate="0">
+    <template
+        id="print_disbursement_envelope_summary_entitlement_funds"
+        inherit_id="g2p_pbms.print_disbursement_envelope_summary"
+    >
+        <xpath expr="//tr[th/h3[text()='Funds Available With Bank']]" position="before">
+            <!-- Entitlement and Funds -->
+            <tr>
+                <th colspan="2"><h3>Entitlement and Funds</h3></th>
+            </tr>
+            <tr>
+                <td style="text-align: left;"><strong>People entitled:</strong></td>
+                <td style="text-align: left;"><span t-esc="doc.people_entitled_display" /></td>
+            </tr>
+            <tr>
+                <td style="text-align: left;"><strong>Total fund:</strong></td>
+                <td style="text-align: left;"><span t-esc="doc.total_fund_display" /></td>
+            </tr>
+            <tr>
+                <td style="text-align: left;">
+                    <strong><span t-esc="doc.blocked_fund_label" />:</strong>
+                </td>
+                <td style="text-align: left;"><span t-esc="doc.blocked_fund_display" /></td>
+            </tr>
+            <t t-if="doc.remaining_fund_display">
+                <tr>
+                    <td style="text-align: left;"><strong>Remaining / unblocked difference:</strong></td>
+                    <td style="text-align: left;"><span t-esc="doc.remaining_fund_display" /></td>
+                </tr>
+            </t>
+        </xpath>
+    </template>
+</odoo>

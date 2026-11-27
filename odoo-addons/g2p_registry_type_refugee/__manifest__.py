@@ -8,6 +8,7 @@
     "depends": ["g2p_registry_type_addon", "g2p_pbms", "g2p_registry_addon"],
     "data": [
         "views/rule_views.xml",
+        "views/disbursement_envelope_summary_report_ext.xml",
     ],
     "assets": {
         "web.assets_backend": [

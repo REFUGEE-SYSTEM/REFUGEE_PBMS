@@ -49,3 +49,7 @@ This idempotently creates the `UG_REF_CBI` program (`target_registry = refugees`
 - `./scripts/logs.sh [service]` — tail logs
 - `./scripts/down.sh` — stop containers (preserves volumes)
 - `./scripts/reset.sh [--yes]` — stop containers and delete `refugee_pbms_*` volumes only
+
+## Disbursement Envelope Summary Extension
+
+`odoo-addons/g2p_registry_type_refugee` extends `g2p_pbms.print_disbursement_envelope_summary` with an **Entitlement and Funds** section (`People entitled`, `Total fund`, `Blocked fund`, and `Remaining / unblocked difference` when applicable). See [docs/CHANGE_envelope-funds.md](docs/CHANGE_envelope-funds.md).
