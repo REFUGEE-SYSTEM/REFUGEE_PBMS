@@ -64,7 +64,7 @@
             </xpath>
 
             <!-- As of timestamp in Workflow group -->
-            <xpath expr="//group[@string='Workflow']/field[@name='current_enqueued_at']" position="after">
+            <xpath expr="//field[@name='current_enqueued_at']" position="after">
                 <field name="as_of_display" string="As of" readonly="1"/>
             </xpath>
 
@@ -124,7 +124,7 @@
             </xpath>
 
             <!-- Part B1 & B2: Two new tabs placed after Disbursement Batches -->
-            <xpath expr="//page[@string='Disbursement Batches']" position="after">
+            <xpath expr="//notebook" position="inside">
                 <page string="Bank Details" invisible="list_stage != 'disbursement' or current_approval_status != 'APPROVED'">
                     <field name="is_inkind_program" invisible="1"/>
                     <group invisible="not is_inkind_program">
