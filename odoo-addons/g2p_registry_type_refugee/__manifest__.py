@@ -7,6 +7,7 @@
     "license": "LGPL-3",
     "depends": ["g2p_registry_type_addon", "g2p_pbms", "g2p_registry_addon"],
     "data": [
+        "security/ir.model.access.csv",
         "views/rule_views.xml",
         "views/disbursement_envelope_summary_report_ext.xml",
     ],

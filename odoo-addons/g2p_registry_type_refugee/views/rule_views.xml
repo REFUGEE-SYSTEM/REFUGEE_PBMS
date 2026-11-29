@@ -51,4 +51,128 @@
             </xpath>
         </field>
     </record>
+
+    <record id="view_g2p_bgtask_summary_wizard_form_refugee_tabs_status" model="ir.ui.view">
+        <field name="name">g2p.bgtask.summary.wizard.form.refugee.tabs.status</field>
+        <field name="model">g2p.bgtask.summary.wizard</field>
+        <field name="inherit_id" ref="g2p_pbms.view_g2p_eligibility_summary_wizard_form"/>
+        <field name="arch" type="xml">
+            <!-- Refresh button in header -->
+            <xpath expr="//header/button[@name='action_wizard_approve']" position="before">
+                <button name="action_refresh_snapshot" type="object" string="Refresh"
+                        class="btn-secondary" icon="fa-refresh"/>
+            </xpath>
+
+            <!-- As of timestamp in Workflow group -->
+            <xpath expr="//group[@string='Workflow']/field[@name='current_enqueued_at']" position="after">
+                <field name="as_of_display" string="As of" readonly="1"/>
+            </xpath>
+
+            <!-- Part C: Display-only status badges -->
+            <xpath expr="//field[@name='current_approval_status']" position="attributes">
+                <attribute name="invisible">1</attribute>
+            </xpath>
+            <xpath expr="//field[@name='current_approval_status']" position="after">
+                <field name="workflow_status_display" string="Status" widget="badge" readonly="1"
+                       decoration-warning="current_approval_status == 'PENDING'"
+                       decoration-success="current_approval_status == 'APPROVED'"
+                       decoration-danger="current_approval_status == 'REJECTED'"/>
+            </xpath>
+
+            <xpath expr="//field[@name='eligibility_process_status']" position="attributes">
+                <attribute name="invisible">1</attribute>
+            </xpath>
+            <xpath expr="//field[@name='eligibility_process_status']" position="after">
+                <field name="resolution_status_display" string="Resolution Status" widget="badge" readonly="1"
+                       invisible="eligibility_process_status == 'not_applicable'"
+                       decoration-success="eligibility_process_status == 'complete'"
+                       decoration-danger="eligibility_process_status == 'failed'"
+                       decoration-warning="eligibility_process_status in ('pending', 'processing')"/>
+            </xpath>
+
+            <xpath expr="//field[@name='computation_status']" position="attributes">
+                <attribute name="invisible">1</attribute>
+            </xpath>
+            <xpath expr="//field[@name='computation_status']" position="after">
+                <field name="computation_status_display" string="Computation Status" widget="badge" readonly="1"
+                       invisible="list_stage != 'disbursement' or computation_status == 'not_applicable'"
+                       decoration-success="computation_status == 'complete'"
+                       decoration-danger="computation_status == 'failed'"
+                       decoration-warning="computation_status in ('pending', 'processing')"/>
+            </xpath>
+
+            <xpath expr="//field[@name='envelope_status']" position="attributes">
+                <attribute name="invisible">1</attribute>
+            </xpath>
+            <xpath expr="//field[@name='envelope_status']" position="after">
+                <field name="envelope_status_display" string="Envelope Status" widget="badge" readonly="1"
+                       invisible="envelope_status == 'not_applicable'"
+                       decoration-success="envelope_status == 'complete'"
+                       decoration-danger="envelope_status == 'failed'"
+                       decoration-warning="envelope_status in ('pending', 'processing')"/>
+            </xpath>
+
+            <xpath expr="//field[@name='disbursement_batch_status']" position="attributes">
+                <attribute name="invisible">1</attribute>
+            </xpath>
+            <xpath expr="//field[@name='disbursement_batch_status']" position="after">
+                <field name="batch_status_display" string="Batch Status" widget="badge" readonly="1"
+                       invisible="disbursement_batch_status == 'not_applicable'"
+                       decoration-success="disbursement_batch_status == 'complete'"
+                       decoration-danger="disbursement_batch_status == 'failed'"
+                       decoration-warning="disbursement_batch_status in ('pending', 'processing')"/>
+            </xpath>
+
+            <!-- Part B1 & B2: Two new tabs placed after Disbursement Batches -->
+            <xpath expr="//page[@string='Disbursement Batches']" position="after">
+                <page string="Bank Details" invisible="list_stage != 'disbursement' or current_approval_status != 'APPROVED'">
+                    <field name="is_inkind_program" invisible="1"/>
+                    <group invisible="not is_inkind_program">
+                        <div class="alert alert-info" role="alert">
+                            Not applicable (in-kind programme)
+                        </div>
+                    </group>
+                    <group invisible="is_inkind_program">
+                        <group string="Allocation &amp; Selection">
+                            <field name="bank_allocated_amount" string="Allocated for this cycle (envelope total)" readonly="1"/>
+                            <field name="bank_selected_summary" string="Selected Beneficiaries" readonly="1"/>
+                            <field name="bank_unselected_summary" string="Unselected Beneficiaries" readonly="1"/>
+                        </group>
+                        <group string="Bank &amp; Reconciliation">
+                            <field name="bank_sent_summary" string="Sent to Bank" readonly="1"/>
+                            <field name="bank_not_sent_summary" string="Not Sent to Bank" readonly="1"/>
+                            <field name="bank_funds_available_status" string="Funds Available Status" readonly="1"/>
+                            <field name="bank_funds_blocked_display" string="Funds Blocked" readonly="1"/>
+                            <field name="bank_reconciled_summary" string="Reconciled" readonly="1"/>
+                            <field name="bank_reversed_summary" string="Reversed" readonly="1"/>
+                        </group>
+                        <group colspan="2" string="Notes">
+                            <field name="bank_notes" nolabel="1" readonly="1"/>
+                        </group>
+                    </group>
+                </page>
+                <page string="Disbursement List" invisible="list_stage != 'disbursement' or current_approval_status != 'APPROVED'">
+                    <group>
+                        <group>
+                            <field name="disbursement_list_counts_summary" string="Status Counts" readonly="1"/>
+                        </group>
+                        <group>
+                            <field name="disbursement_list_status_filter" string="Filter by Status"/>
+                            <field name="disbursement_list_search" string="Search Name or ID" placeholder="Filter by name or functional ID..."/>
+                        </group>
+                    </group>
+                    <field name="refugee_disbursement_line_ids" readonly="1" nolabel="1">
+                        <tree create="0" delete="0" limit="25">
+                            <field name="functional_id" string="Functional ID"/>
+                            <field name="beneficiary_name" string="Name"/>
+                            <field name="entitlement_display" string="Entitlement"/>
+                            <field name="status_display" string="Status" widget="badge"/>
+                            <field name="reason_note" string="Reason / Note"/>
+                            <field name="last_update_display" string="Last Update"/>
+                        </tree>
+                    </field>
+                </page>
+            </xpath>
+        </field>
+    </record>
 </odoo>

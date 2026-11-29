@@ -53,3 +53,5 @@ This idempotently creates the `UG_REF_CBI` program (`target_registry = refugees`
 ## Disbursement Envelope Summary Extension
 
 `odoo-addons/g2p_registry_type_refugee` extends `g2p_pbms.print_disbursement_envelope_summary` with an **Entitlement and Funds** section (`People entitled`, `Total fund`, `Blocked fund`, and `Remaining / unblocked difference` when applicable). See [docs/CHANGE_envelope-funds.md](docs/CHANGE_envelope-funds.md).
+
+- **Cycle Summary Tabs & Status Labels**: Added `Bank Details` and `Disbursement List` tabs after `Disbursement Batches` on `g2p.bgtask.summary.wizard`, display-only status labels (`Approval pending`, `Processing (NN%)`), and a `Refresh` button with `As of HH:MM:SS` in `odoo-addons/g2p_registry_type_refugee`.
