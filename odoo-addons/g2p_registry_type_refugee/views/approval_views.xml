@@ -1,0 +1,112 @@
+<?xml version="1.0" encoding="utf-8"?>
+<odoo>
+    <!-- Enrich Approval Queue Tree View with summary columns -->
+    <record id="view_g2p_approval_queue_tree_refugee_ext" model="ir.ui.view">
+        <field name="name">g2p.workflow.pending.stage.tree.refugee.ext</field>
+        <field name="model">g2p.workflow.pending.stage</field>
+        <field name="inherit_id" ref="g2p_pbms.view_g2p_approval_queue_tree"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='program_mnemonic']" position="after">
+                <field name="program_description" string="Description" optional="show"/>
+            </xpath>
+            <xpath expr="//field[@name='enqueued_at']" position="after">
+                <field name="cycle_created_by" string="Cycle By" optional="show"/>
+                <field name="list_created_by" string="Submitted By" optional="show"/>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Enrich Approval Queue Form with SoD / RBAC notice and creator audit info -->
+    <record id="view_g2p_approval_queue_form_refugee_ext" model="ir.ui.view">
+        <field name="name">g2p.workflow.pending.stage.form.refugee.ext</field>
+        <field name="model">g2p.workflow.pending.stage</field>
+        <field name="inherit_id" ref="g2p_pbms.view_g2p_approval_queue_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//sheet/div[1]" position="before">
+                <field name="can_current_user_act" invisible="1"/>
+                <div class="alert alert-warning d-flex align-items-center mb-3" role="alert"
+                     invisible="not sod_block_reason">
+                    <i class="fa fa-shield me-2" title="Separation of Duties"/>
+                    <field name="sod_block_reason" readonly="1" nolabel="1"/>
+                </div>
+            </xpath>
+            <xpath expr="//field[@name='number_of_registrants']" position="after">
+                <field name="list_created_by" string="Submitted By" readonly="1"/>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Confirmation & mandatory rejection reason on Approval Reason Wizard -->
+    <record id="view_g2p_approval_reason_wizard_form_refugee_ext" model="ir.ui.view">
+        <field name="name">g2p.approval.reason.wizard.form.refugee.ext</field>
+        <field name="model">g2p.approval.reason.wizard</field>
+        <field name="inherit_id" ref="g2p_pbms.view_g2p_approval_reason_wizard_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//group[1]" position="before">
+                <div class="alert alert-info mb-2" role="alert" invisible="action_type != 'approve'">
+                    <i class="fa fa-check-circle me-2" title="Approve Confirmation"/>
+                    <field name="confirmation_message" readonly="1" nolabel="1"/>
+                </div>
+                <div class="alert alert-danger mb-2" role="alert" invisible="action_type != 'reject'">
+                    <i class="fa fa-exclamation-triangle me-2" title="Reject Confirmation"/>
+                    <field name="confirmation_message" readonly="1" nolabel="1"/>
+                </div>
+                <group col="2" string="Summary">
+                    <field name="program_mnemonic" readonly="1"/>
+                    <field name="cycle_name" readonly="1"/>
+                    <field name="list_number" readonly="1"/>
+                    <field name="current_stage_name" readonly="1"/>
+                    <field name="number_of_registrants" readonly="1"/>
+                </group>
+            </xpath>
+            <xpath expr="//field[@name='reason']" position="attributes">
+                <attribute name="required">action_type == 'reject'</attribute>
+                <attribute name="placeholder">Provide decision remarks (mandatory when rejecting)...</attribute>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Enrich Approval History Tree with Programme, Cycle, Beneficiaries, Reason -->
+    <record id="view_g2p_approval_history_tree_refugee_ext" model="ir.ui.view">
+        <field name="name">g2p.workflow.stage.history.approval.tree.refugee.ext</field>
+        <field name="model">g2p.workflow.stage.history</field>
+        <field name="inherit_id" ref="g2p_pbms.view_g2p_approval_history_tree"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='list_type']" position="before">
+                <field name="program_mnemonic" string="Programme"/>
+                <field name="cycle_name" string="Cycle #"/>
+                <field name="list_number" string="List #"/>
+                <field name="number_of_registrants" string="# Beneficiaries"/>
+            </xpath>
+            <xpath expr="//field[@name='acted_by']" position="after">
+                <field name="reason" string="Reason / Remarks"/>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Search view for Approval History filtering (Approved / Rejected / Pending) -->
+    <record id="view_g2p_approval_history_search" model="ir.ui.view">
+        <field name="name">g2p.workflow.stage.history.search</field>
+        <field name="model">g2p.workflow.stage.history</field>
+        <field name="arch" type="xml">
+            <search string="Search Approval History">
+                <field name="program_mnemonic" string="Programme"/>
+                <field name="stage_name" string="Stage"/>
+                <field name="acted_by" string="Acted By"/>
+                <separator/>
+                <filter string="Approved" name="filter_approved" domain="[('status', '=', 'APPROVED')]"/>
+                <filter string="Rejected" name="filter_rejected" domain="[('status', '=', 'REJECTED')]"/>
+                <filter string="Pending" name="filter_pending" domain="[('status', '=', 'PENDING')]"/>
+                <separator/>
+                <filter string="My Decisions" name="filter_my_decisions" domain="[('acted_by', '=', uid)]"/>
+                <filter string="Enrolment" name="filter_enrolment" domain="[('list_type', '=', 'ENROLMENT')]"/>
+                <filter string="Disbursement" name="filter_disbursement" domain="[('list_type', '=', 'DISBURSEMENT')]"/>
+                <group expand="0" string="Group By">
+                    <filter string="Programme" name="group_by_program" context="{'group_by': 'program_mnemonic'}"/>
+                    <filter string="Status" name="group_by_status" context="{'group_by': 'status'}"/>
+                    <filter string="Type" name="group_by_type" context="{'group_by': 'list_type'}"/>
+                </group>
+            </search>
+        </field>
+    </record>
+</odoo>

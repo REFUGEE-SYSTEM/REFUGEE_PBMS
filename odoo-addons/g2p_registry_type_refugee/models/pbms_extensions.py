@@ -1,15 +1,27 @@
-from datetime import datetime
+from datetime import datetime, timezone
 import json
 import logging
 import requests
 
-from odoo import api, fields, models
+from odoo import _, api, fields, models
+from odoo.exceptions import UserError
 
 from .cycle_tabs_and_status_helper import (
     build_disbursement_list_rows,
+    build_processing_scorecard,
     compute_bank_details_summary,
     format_process_status_label,
     format_workflow_status_label,
+)
+from .enrolment_management_helper import (
+    detect_duplicate_beneficiaries,
+    evaluate_beneficiary_eligibility,
+    export_beneficiaries_to_csv,
+)
+from .program_enhancements_helper import (
+    build_program_summary_html,
+    build_unique_copy_mnemonic,
+    normalize_program_status_label,
 )
 from .registry_type import G2PRegistryType
 
@@ -19,10 +31,354 @@ _logger = logging.getLogger(__name__)
 class G2PProgramDefinitionRefugee(models.Model):
     _inherit = "g2p.program.definition"
 
+    active = fields.Boolean(string="Active", default=True)
     target_registry = fields.Selection(
         selection_add=[("refugees", "Refugees")],
         ondelete={"refugees": "cascade"},
     )
+    program_status = fields.Selection(
+        selection_add=[
+            ("DRAFT", "Draft"),
+            ("SUSPENDED", "Suspended"),
+            ("COMPLETED", "Completed"),
+        ],
+        ondelete={
+            "DRAFT": "set default",
+            "SUSPENDED": "set default",
+            "COMPLETED": "set default",
+        },
+        default="DRAFT",
+    )
+    last_draft_saved_at = fields.Datetime(
+        string="Last Draft Saved",
+        readonly=True,
+        copy=False,
+    )
+    last_draft_saved_by = fields.Many2one(
+        "res.users",
+        string="Draft Saved By",
+        readonly=True,
+        copy=False,
+    )
+    draft_step_index = fields.Integer(
+        string="Last Wizard Step",
+        default=0,
+        copy=False,
+    )
+    status_display_label = fields.Char(
+        string="Status",
+        compute="_compute_program_summary_fields",
+        store=False,
+    )
+    benefit_code_count = fields.Integer(
+        string="# Benefit Codes",
+        compute="_compute_program_summary_fields",
+        store=False,
+    )
+    eligibility_rule_count = fields.Integer(
+        string="# Eligibility Rules",
+        compute="_compute_program_summary_fields",
+        store=False,
+    )
+    entitlement_rule_count = fields.Integer(
+        string="# Entitlement Rules",
+        compute="_compute_program_summary_fields",
+        store=False,
+    )
+    enrollment_cycle_count = fields.Integer(
+        string="# Enrolment Cycles",
+        compute="_compute_program_summary_fields",
+        store=False,
+    )
+    disbursement_cycle_count = fields.Integer(
+        string="# Disbursement Cycles",
+        compute="_compute_program_summary_fields",
+        store=False,
+    )
+    summary_overview_html = fields.Html(
+        string="Configuration Review & Summary",
+        compute="_compute_program_summary_fields",
+        sanitize=False,
+        store=False,
+    )
+
+    @api.depends(
+        "program_mnemonic",
+        "description",
+        "target_registry",
+        "program_status",
+        "enrollment_frequency",
+        "disbursement_frequency",
+        "last_draft_saved_at",
+        "program_benefit_code_ids",
+        "eligibility_rule_ids",
+        "entitlement_rule_ids",
+        "enrollment_workflow_stage_ids",
+        "disbursement_workflow_stage_ids",
+        "enrollment_cycle_ids",
+        "disbursement_cycle_ids",
+    )
+    def _compute_program_summary_fields(self):
+        for rec in self:
+            rec.status_display_label = normalize_program_status_label(rec.program_status)
+            rec.benefit_code_count = len(rec.program_benefit_code_ids)
+            rec.eligibility_rule_count = len(rec.eligibility_rule_ids)
+            rec.entitlement_rule_count = len(rec.entitlement_rule_ids)
+            rec.enrollment_cycle_count = len(rec.enrollment_cycle_ids)
+            rec.disbursement_cycle_count = len(rec.disbursement_cycle_ids)
+
+            draft_ts = (
+                rec.last_draft_saved_at.strftime("%Y-%m-%d %H:%M:%S")
+                if rec.last_draft_saved_at
+                else "Not saved as draft"
+            )
+            benefit_labels = [
+                f"{pbc.benefit_code_id.benefit_mnemonic or 'Code'}"
+                + (
+                    f" ({pbc.max_quantity})"
+                    if getattr(pbc, "max_quantity", False)
+                    else ""
+                )
+                for pbc in rec.program_benefit_code_ids
+            ]
+            elig_labels = [
+                f"{r.mnemonic or r.description or f'Rule #{r.rule_number}'}: {r.pbms_domain or '[]'}"
+                for r in rec.eligibility_rule_ids
+            ]
+            ent_labels = [
+                f"{r.mnemonic or r.description or 'Rule'} -> {getattr(r.benefit_code_id, 'benefit_mnemonic', '') or '-'}"
+                for r in rec.entitlement_rule_ids
+            ]
+            enrol_stages = [
+                f"#{s.stage_number} {s.stage_name} ({s.group_id.name or '-'})"
+                for s in rec.enrollment_workflow_stage_ids.sorted("stage_number")
+            ]
+            disb_stages = [
+                f"#{s.stage_number} {s.stage_name} ({s.group_id.name or '-'})"
+                for s in rec.disbursement_workflow_stage_ids.sorted("stage_number")
+            ]
+            rec.summary_overview_html = build_program_summary_html({
+                "program_mnemonic": rec.program_mnemonic,
+                "description": rec.description,
+                "target_registry": dict(rec._fields["target_registry"].selection).get(
+                    rec.target_registry, rec.target_registry
+                )
+                if rec.target_registry
+                else "-",
+                "program_status": rec.program_status,
+                "enrollment_frequency": rec.enrollment_frequency,
+                "disbursement_frequency": rec.disbursement_frequency,
+                "last_draft_saved_at": draft_ts,
+                "benefit_codes": benefit_labels,
+                "eligibility_rules": elig_labels,
+                "entitlement_rules": ent_labels,
+                "enrolment_stages": enrol_stages,
+                "disbursement_stages": disb_stages,
+                "enrollment_cycle_count": rec.enrollment_cycle_count,
+                "disbursement_cycle_count": rec.disbursement_cycle_count,
+                "create_uid": rec.create_uid.name if rec.create_uid else "-",
+                "create_date": rec.create_date.strftime("%Y-%m-%d %H:%M:%S")
+                if rec.create_date
+                else "-",
+                "write_uid": rec.write_uid.name if rec.write_uid else "-",
+                "write_date": rec.write_date.strftime("%Y-%m-%d %H:%M:%S")
+                if rec.write_date
+                else "-",
+            })
+
+    def copy(self, default=None):
+        self.ensure_one()
+        default = dict(default or {})
+        existing = self.sudo().search([]).mapped("program_mnemonic")
+        new_mnemonic = default.get("program_mnemonic") or build_unique_copy_mnemonic(
+            self.program_mnemonic, existing
+        )
+        default.update({
+            "program_mnemonic": new_mnemonic,
+            "program_status": default.get("program_status", "DRAFT"),
+            "last_draft_saved_at": fields.Datetime.now(),
+            "last_draft_saved_by": self.env.user.id,
+            "draft_step_index": 0,
+        })
+        new_prog = super().copy(default=default)
+
+        # Clone configuration One2many lines cleanly (never clone runtime cycles/lists)
+        for pbc in self.program_benefit_code_ids:
+            pbc.copy({"program_id": new_prog.id})
+        for rule in self.eligibility_rule_ids:
+            rule.copy({"program_id": new_prog.id})
+        for rule in self.entitlement_rule_ids:
+            rule.copy({"program_id": new_prog.id})
+        for stage in self.workflow_stage_ids:
+            stage.copy({"program_id": new_prog.id})
+        return new_prog
+
+    def action_save_draft(self, step_index=None):
+        """Persist current programme configuration as a resumable Draft with timestamp."""
+        self.ensure_one()
+        now = fields.Datetime.now()
+        vals = {
+            "last_draft_saved_at": now,
+            "last_draft_saved_by": self.env.user.id,
+        }
+        if not self.program_status or self.program_status == "DRAFT":
+            vals["program_status"] = "DRAFT"
+        if step_index is not None:
+            vals["draft_step_index"] = int(step_index or 0)
+        self.write(vals)
+        return {
+            "last_draft_saved_at": fields.Datetime.to_string(now),
+            "program_status": self.program_status,
+            "draft_step_index": self.draft_step_index,
+        }
+
+    def action_resume_draft(self):
+        """Open programme configuration wizard at the last saved draft step."""
+        self.ensure_one()
+        view_id = self.env.ref("g2p_pbms.view_g2p_programs_config_form").id
+        return {
+            "type": "ir.actions.act_window",
+            "name": _("Resume Draft: %s") % (self.program_mnemonic or ""),
+            "res_model": "g2p.program.definition",
+            "res_id": self.id,
+            "view_mode": "form",
+            "view_id": view_id,
+            "target": "current",
+            "context": {
+                "create": False,
+                "program_form_edit": True,
+                "program_form_create": False,
+                "program_view_mode": "config",
+                "resume_draft_step": self.draft_step_index or 0,
+            },
+        }
+
+    def action_duplicate_program(self):
+        """Duplicate this programme into a safe Draft copy and open it in Configuration view."""
+        self.ensure_one()
+        if not self.env.user.has_group("g2p_pbms.group_program_editor"):
+            raise UserError(_("You do not have permission to duplicate programmes."))
+        copied = self.copy()
+        view_id = self.env.ref("g2p_pbms.view_g2p_programs_config_form").id
+        return {
+            "type": "ir.actions.act_window",
+            "name": _("Duplicate Programme: %s") % copied.program_mnemonic,
+            "res_model": "g2p.program.definition",
+            "res_id": copied.id,
+            "view_mode": "form",
+            "view_id": view_id,
+            "target": "current",
+            "context": {
+                "create": False,
+                "program_form_edit": True,
+                "program_form_create": False,
+                "program_view_mode": "config",
+            },
+        }
+
+    def action_open_program_summary(self):
+        """Open a read-only configuration review and version summary dialog."""
+        self.ensure_one()
+        view_id = self.env.ref(
+            "g2p_registry_type_refugee.view_g2p_program_summary_readonly_form"
+        ).id
+        return {
+            "type": "ir.actions.act_window",
+            "name": _("Programme Summary: %s") % (self.program_mnemonic or ""),
+            "res_model": "g2p.program.definition",
+            "res_id": self.id,
+            "view_mode": "form",
+            "view_id": view_id,
+            "target": "new",
+            "context": {
+                "program_form_edit": False,
+                "program_form_create": False,
+            },
+        }
+
+    def unlink(self):
+        """Cleanly remove programme child workflow/cycle/history records in FK-safe order."""
+        if not self:
+            return True
+        self.check_access_rights("unlink")
+        self.check_access_rule("unlink")
+
+        prog_ids = self.ids
+        stage_ids = self.env["g2p.workflow.stage.definition"].sudo().search(
+            [("program_id", "in", prog_ids)]
+        ).ids
+        enrol_cycles = self.env["g2p.enrollment.cycle"].sudo().search(
+            [("program_id", "in", prog_ids)]
+        )
+        disb_cycles = self.env["g2p.disbursement.cycle"].sudo().search(
+            [("program_id", "in", prog_ids)]
+        )
+
+        # Clear cycle -> current_list_id & program -> label_for_beneficiary_list_id before unlinking lists
+        self.sudo().write({"label_for_beneficiary_list_id": False})
+        if enrol_cycles:
+            enrol_cycles.write({"current_list_id": False})
+        if disb_cycles:
+            disb_cycles.write({"current_list_id": False})
+
+        lists = self.env["g2p.beneficiary.list"].sudo().search(
+            [
+                "|",
+                "|",
+                ("program_id", "in", prog_ids),
+                ("enrollment_cycle_id", "in", enrol_cycles.ids),
+                ("disbursement_cycle_id", "in", disb_cycles.ids),
+            ]
+        )
+
+        # 1. Remove pending stages & stage history (FK on stage_id / list_id has RESTRICT & perm_unlink=0)
+        pending_domain = [("list_id", "in", lists.ids)] if lists else [("id", "=", False)]
+        if stage_ids:
+            pending_domain = ["|", ("current_stage_id", "in", stage_ids)] + pending_domain
+        self.env["g2p.workflow.pending.stage"].sudo().search(pending_domain).unlink()
+
+        history_domain = [("program_id", "in", prog_ids)]
+        if lists:
+            history_domain = ["|", ("list_id", "in", lists.ids)] + history_domain
+        if stage_ids:
+            history_domain = ["|", ("stage_id", "in", stage_ids)] + history_domain
+        self.env["g2p.workflow.stage.history"].sudo().search(history_domain).unlink()
+
+        # 2. Remove priority rules & list storage files
+        prio_domain = [("program_id", "in", prog_ids)]
+        if disb_cycles:
+            prio_domain = ["|", ("disbursement_cycle_id", "in", disb_cycles.ids)] + prio_domain
+        self.env["g2p.priority.rule.definition"].sudo().search(prio_domain).unlink()
+
+        if lists:
+            if "storage.file" in self.env and "beneficiary_list_id" in self.env["storage.file"]._fields:
+                self.env["storage.file"].sudo().search(
+                    [("beneficiary_list_id", "in", lists.ids)]
+                ).unlink()
+            lists.unlink()
+
+        # 3. Remove cycles, rules, and agency/warehouse benefit code links
+        if enrol_cycles:
+            enrol_cycles.unlink()
+        if disb_cycles:
+            disb_cycles.unlink()
+        self.env["g2p.eligibility.rule.definition"].sudo().search(
+            [("program_id", "in", prog_ids)]
+        ).unlink()
+        self.env["g2p.entitlement.rule.definition"].sudo().search(
+            [("program_id", "in", prog_ids)]
+        ).unlink()
+        for link_model in (
+            "g2p.agency.program.benefit.codes",
+            "g2p.warehouse.program.benefit.codes",
+        ):
+            if link_model in self.env:
+                self.env[link_model].sudo().search([("program_id", "in", prog_ids)]).unlink()
+
+        return super(
+            G2PProgramDefinitionRefugee,
+            self.with_context(deleting_parent_program=True),
+        ).unlink()
 
 
 class G2PEligibilityRuleDefinitionRefugee(models.Model):
@@ -69,6 +425,25 @@ class G2PRefugeeDisbursementListLine(models.TransientModel):
 class G2PBgtaskSummaryWizardRefugee(models.TransientModel):
     _inherit = "g2p.bgtask.summary.wizard"
 
+    @api.model
+    def get_beneficiaries(self, wizard_id, page, page_size, odoo_domain):
+        """Defensive override: guard against unpopulated beneficiary_list_uuid (Pydantic ValidationError)."""
+        wizard = self.sudo().browse(wizard_id)
+        if not wizard.exists() or not wizard.beneficiary_list_uuid:
+            return {
+                "response_body": {
+                    "pagination_response": {
+                        "number_of_items": 0,
+                        "number_of_pages": 0,
+                    },
+                    "response_payload": {
+                        "beneficiary_count": 0,
+                        "beneficiaries": [],
+                    },
+                }
+            }
+        return super().get_beneficiaries(wizard_id, page, page_size, odoo_domain)
+
     target_registry = fields.Selection(
         selection=lambda self: G2PRegistryType.selection(),
         string="Registry Type",
@@ -104,6 +479,17 @@ class G2PBgtaskSummaryWizardRefugee(models.TransientModel):
     as_of_display = fields.Char(
         string="As of",
         compute="_compute_status_displays",
+        store=False,
+    )
+    processing_scorecard_summary = fields.Char(
+        string="Progress",
+        compute="_compute_status_displays",
+        store=False,
+    )
+    processing_scorecard_html = fields.Html(
+        string="Processing Scorecard",
+        compute="_compute_status_displays",
+        sanitize=False,
         store=False,
     )
 
@@ -194,7 +580,61 @@ class G2PBgtaskSummaryWizardRefugee(models.TransientModel):
     def action_refresh_snapshot(self):
         """Recompute wizard snapshot in place without leaving the page."""
         self.ensure_one()
-        return self.action_refresh_data()
+        if self.beneficiary_list_id:
+            bl = self.env["g2p.beneficiary.list"].browse(self.beneficiary_list_id)
+            if bl.exists():
+                self.write({
+                    "current_approval_status": bl.workflow_approval_status or self.current_approval_status,
+                    "eligibility_process_status": bl.eligibility_process_status or self.eligibility_process_status,
+                    "computation_status": bl.entitlement_process_status or self.computation_status,
+                    "envelope_status": bl.envelope_creation_status or "pending",
+                    "disbursement_batch_status": bl.disbursement_batch_creation_status or "pending",
+                    "current_beneficiary_count": bl.number_of_registrants,
+                    "total_entitlements": bl.number_of_entitlements_processed,
+                })
+        self._compute_disbursement_envelope_lines()
+        self._compute_disbursement_batch_lines()
+        self._compute_status_displays()
+        self._compute_bank_details_fields()
+        self._compute_disbursement_list_lines()
+        return True
+
+    def action_retry_failed_tasks(self):
+        """Reset failed background task flags so Celery re-runs them cleanly."""
+        self.ensure_one()
+        if not self.beneficiary_list_id:
+            return False
+        bl = self.env["g2p.beneficiary.list"].sudo().browse(self.beneficiary_list_id)
+        if not bl.exists():
+            return False
+        updates = {}
+        if bl.eligibility_process_status == "failed":
+            updates.update({
+                "eligibility_process_status": "pending",
+                "eligibility_number_of_attempts": 0,
+                "eligibility_latest_error_code": False,
+            })
+        if bl.entitlement_process_status == "failed":
+            updates.update({
+                "entitlement_process_status": "pending",
+                "entitlement_number_of_attempts": 0,
+                "entitlement_latest_error_code": False,
+            })
+        if bl.envelope_creation_status == "failed":
+            updates.update({
+                "envelope_creation_status": "pending",
+                "envelope_creation_number_of_attempts": 0,
+                "envelope_creation_latest_error_code": False,
+            })
+        if bl.disbursement_batch_creation_status == "failed":
+            updates.update({
+                "disbursement_batch_creation_status": "pending",
+                "dbc_number_of_attempts": 0,
+                "dbc_latest_error_code": False,
+            })
+        if updates:
+            bl.write(updates)
+        return self.action_refresh_snapshot()
 
     @api.depends(
         "current_approval_status",
@@ -210,23 +650,62 @@ class G2PBgtaskSummaryWizardRefugee(models.TransientModel):
     def _compute_status_displays(self):
         now_str = datetime.now().strftime("%H:%M:%S")
         for rec in self:
-            rec.workflow_status_display = format_workflow_status_label(rec.current_approval_status)
-            rec.resolution_status_display = format_process_status_label(
-                rec.eligibility_process_status
+            bl = (
+                self.env["g2p.beneficiary.list"].sudo().browse(rec.beneficiary_list_id)
+                if rec.beneficiary_list_id
+                else self.env["g2p.beneficiary.list"]
             )
+            bl_ok = bool(bl and bl.exists())
+            elig_status = (bl.eligibility_process_status if bl_ok else rec.eligibility_process_status) or "pending"
+            elig_attempts = bl.eligibility_number_of_attempts if bl_ok else 0
+            elig_error = bl.eligibility_latest_error_code if bl_ok else ""
+            comp_status = (bl.entitlement_process_status if bl_ok else rec.computation_status) or "not_applicable"
+            env_status = (bl.envelope_creation_status if bl_ok else rec.envelope_status) or "not_applicable"
+            batch_status = (bl.disbursement_batch_creation_status if bl_ok else rec.disbursement_batch_status) or "not_applicable"
+            approval_status = (bl.workflow_approval_status if bl_ok else rec.current_approval_status)
+            bene_cnt = bl.number_of_registrants if bl_ok else rec.current_beneficiary_count
+            ent_cnt = bl.number_of_entitlements_processed if bl_ok else rec.total_entitlements
+
+            rec.workflow_status_display = format_workflow_status_label(approval_status)
+            rec.resolution_status_display = format_process_status_label(elig_status)
             rec.computation_status_display = format_process_status_label(
-                rec.computation_status,
-                numerator=rec.total_entitlements,
-                denominator=rec.current_beneficiary_count,
+                comp_status,
+                numerator=ent_cnt,
+                denominator=bene_cnt,
             )
-            rec.envelope_status_display = format_process_status_label(rec.envelope_status)
+            rec.envelope_status_display = format_process_status_label(env_status)
             env_benes = sum(e.number_of_beneficiaries or 0 for e in rec.disbursement_envelope_line_ids)
             batch_disbs = sum(b.number_of_disbursements or 0 for b in rec.disbursement_batch_line_ids)
             rec.batch_status_display = format_process_status_label(
-                rec.disbursement_batch_status,
+                batch_status,
                 numerator=batch_disbs if env_benes > 0 else None,
                 denominator=env_benes if env_benes > 0 else None,
             )
+            has_approved_enrolment = False
+            if rec.program_id:
+                has_approved_enrolment = bool(
+                    self.env["g2p.beneficiary.list"].sudo().search_count([
+                        ("program_id", "=", rec.program_id.id),
+                        ("list_stage", "=", "enrollment"),
+                        ("list_workflow_status", "=", "approved_final_enrolment"),
+                    ])
+                )
+            scorecard = build_processing_scorecard(
+                list_stage=rec.list_stage,
+                eligibility_status=elig_status,
+                eligibility_attempts=elig_attempts,
+                eligibility_error=elig_error,
+                has_approved_enrolment=has_approved_enrolment,
+                computation_status=comp_status,
+                envelope_status=env_status,
+                batch_status=batch_status,
+                beneficiary_count=bene_cnt or 0,
+                total_entitlements=ent_cnt or 0,
+                envelope_count=len(rec.disbursement_envelope_line_ids),
+                batch_count=len(rec.disbursement_batch_line_ids),
+            )
+            rec.processing_scorecard_summary = scorecard["summary"]
+            rec.processing_scorecard_html = scorecard["html"]
             rec.as_of_display = now_str
 
     def _fetch_bridge_envelope_statuses(self):
@@ -391,3 +870,267 @@ class G2PBgtaskSummaryWizardRefugee(models.TransientModel):
                 " | ".join(f"{k}: {v}" for k, v in counts.items()) if counts else "No records"
             )
             rec.refugee_disbursement_line_ids = [(0, 0, row) for row in rows]
+
+    def _get_eligibility_rules_payload(self):
+        self.ensure_one()
+        if not self.program_id:
+            return []
+        return [
+            {
+                "name": getattr(rule, "mnemonic", False)
+                or getattr(rule, "description", False)
+                or f"Rule #{idx + 1}",
+                "pbms_domain": getattr(rule, "pbms_domain", "[]"),
+            }
+            for idx, rule in enumerate(self.program_id.eligibility_rule_ids)
+        ]
+
+    def _get_zero_entitlement_map(self):
+        """Map internal registrant_id -> (is_zero_entitlement, reason_note) when batch payloads exist."""
+        self.ensure_one()
+        disb_map = {}
+        if (
+            (self.list_stage or "").lower() != "disbursement"
+            or (self.computation_status or "").lower() != "complete"
+            or not self.disbursement_batch_line_ids
+        ):
+            return disb_map
+        for line in self.refugee_disbursement_line_ids:
+            key = (line.functional_id or "").strip()
+            if not key:
+                continue
+            disb_map[key] = (
+                line.status_code == "not_entitled",
+                line.reason_note or "",
+            )
+        return disb_map
+
+    def _enrich_refugee_records(self, raw_records):
+        """Attach eligibility validation & duplicate detection flags to registrant dicts."""
+        self.ensure_one()
+        normalized_raw = []
+        for rec in raw_records:
+            row = dict(rec)
+            if not row.get("record_name"):
+                parts = [
+                    str(row.get(k) or "").strip()
+                    for k in ("first_name", "middle_name", "last_name")
+                ]
+                row["record_name"] = " ".join(p for p in parts if p)
+            normalized_raw.append(row)
+
+        rules = self._get_eligibility_rules_payload()
+        dup_map = detect_duplicate_beneficiaries(normalized_raw)
+        disb_map = self._get_zero_entitlement_map()
+
+        enriched = []
+        for idx, row in enumerate(normalized_raw):
+            rec_key = str(row.get("internal_record_id") or row.get("functional_record_id") or idx)
+            func_id = str(row.get("functional_record_id") or "").strip()
+            zero_ent, disb_reason = disb_map.get(func_id, (False, ""))
+
+            elig = evaluate_beneficiary_eligibility(
+                row,
+                rules,
+                zero_entitlement=zero_ent,
+                error_reason=disb_reason if zero_ent and disb_reason else None,
+            )
+            dup = dup_map.get(rec_key, {"is_duplicate": False, "duplicate_reason": ""})
+            row["eligibility_status"] = elig["status"]
+            row["is_eligible"] = elig["eligible"]
+            row["ineligibility_reasons"] = elig["reasons"]
+            row["is_duplicate"] = dup["is_duplicate"]
+            row["duplicate_reason"] = dup["duplicate_reason"]
+            enriched.append(row)
+        return enriched
+
+    def _filter_refugee_records(self, records, payload):
+        payload = payload or {}
+        search_text = str(payload.get("search_text") or "").strip().lower()
+        gender_filter = str(payload.get("gender") or "").strip().lower()
+        legal_filter = str(payload.get("legal_status") or "").strip().lower()
+        elig_filter = str(payload.get("eligibility_filter") or "all").strip().lower()
+
+        filtered = []
+        for rec in records:
+            if search_text:
+                haystack = " ".join([
+                    str(rec.get("internal_record_id") or ""),
+                    str(rec.get("functional_record_id") or ""),
+                    str(rec.get("foundational_id") or ""),
+                    str(rec.get("record_name") or ""),
+                    str(rec.get("nationality") or ""),
+                    str(rec.get("legal_status") or ""),
+                ]).lower()
+                if search_text not in haystack:
+                    continue
+            if gender_filter and str(rec.get("gender") or "").strip().lower() != gender_filter:
+                continue
+            if legal_filter and str(rec.get("legal_status") or "").strip().lower() != legal_filter:
+                continue
+            if elig_filter == "eligible" and not rec.get("is_eligible"):
+                continue
+            if elig_filter == "ineligible" and rec.get("is_eligible"):
+                continue
+            if elig_filter == "duplicates" and not rec.get("is_duplicate"):
+                continue
+            filtered.append(rec)
+        return filtered
+
+    def _fetch_all_enriched_refugees(self, odoo_domain="[]"):
+        self.ensure_one()
+        if not self.beneficiary_list_uuid:
+            return []
+        res = self.get_beneficiaries(self.id, 1, 500, odoo_domain or "[]")
+        rp = (res.get("response_body") or {}).get("response_payload") or {}
+        raw = rp.get("beneficiaries") or []
+        return self._enrich_refugee_records(raw)
+
+    @api.model
+    def search_enrolment_beneficiaries(self, wizard_id, payload=None):
+        """Enhanced search with quick text, attribute filters, eligibility reasons & duplicate checks."""
+        payload = payload or {}
+        wizard = self.sudo().browse(wizard_id)
+        if not wizard.exists():
+            return {
+                "records": [],
+                "total_count": 0,
+                "total_pages": 1,
+                "summary": {"total": 0, "eligible": 0, "ineligible": 0, "duplicates": 0},
+                "filter_options": {"genders": [], "legal_statuses": []},
+            }
+
+        odoo_domain = payload.get("odoo_domain") or "[]"
+        all_enriched = wizard._fetch_all_enriched_refugees(odoo_domain=odoo_domain)
+        genders = sorted({str(r.get("gender")) for r in all_enriched if r.get("gender")})
+        legal_statuses = sorted(
+            {str(r.get("legal_status")) for r in all_enriched if r.get("legal_status")}
+        )
+        filtered = wizard._filter_refugee_records(all_enriched, payload)
+
+        summary = {
+            "total": len(filtered),
+            "eligible": sum(1 for r in filtered if r.get("is_eligible")),
+            "ineligible": sum(1 for r in filtered if not r.get("is_eligible")),
+            "duplicates": sum(1 for r in filtered if r.get("is_duplicate")),
+        }
+
+        page = max(1, int(payload.get("page") or 1))
+        page_size = max(1, int(payload.get("page_size") or 20))
+        total_count = len(filtered)
+        total_pages = max(1, (total_count + page_size - 1) // page_size)
+        if page > total_pages:
+            page = total_pages
+        start = (page - 1) * page_size
+        page_records = filtered[start : start + page_size]
+
+        return {
+            "records": page_records,
+            "total_count": total_count,
+            "page": page,
+            "total_pages": total_pages,
+            "summary": summary,
+            "filter_options": {
+                "genders": genders,
+                "legal_statuses": legal_statuses,
+            },
+        }
+
+    @api.model
+    def validate_selected_beneficiaries(self, wizard_id, internal_record_ids=None):
+        """Bulk validate eligibility & duplicate status for selected beneficiary IDs."""
+        wizard = self.sudo().browse(wizard_id)
+        if not wizard.exists():
+            return {"checked_count": 0, "eligible_count": 0, "ineligible_count": 0, "duplicate_count": 0, "results": []}
+
+        selected_set = {str(x) for x in (internal_record_ids or []) if x is not None}
+        all_enriched = wizard._fetch_all_enriched_refugees("[]")
+        target_rows = (
+            [
+                r
+                for r in all_enriched
+                if str(r.get("internal_record_id") or r.get("functional_record_id")) in selected_set
+            ]
+            if selected_set
+            else all_enriched
+        )
+
+        results = [
+            {
+                "internal_record_id": r.get("internal_record_id"),
+                "functional_record_id": r.get("functional_record_id"),
+                "record_name": r.get("record_name"),
+                "eligible": r.get("is_eligible"),
+                "eligibility_status": r.get("eligibility_status"),
+                "reasons": r.get("ineligibility_reasons") or [],
+                "is_duplicate": r.get("is_duplicate"),
+                "duplicate_reason": r.get("duplicate_reason") or "",
+            }
+            for r in target_rows
+        ]
+        return {
+            "checked_count": len(results),
+            "eligible_count": sum(1 for r in results if r["eligible"]),
+            "ineligible_count": sum(1 for r in results if not r["eligible"]),
+            "duplicate_count": sum(1 for r in results if r["is_duplicate"]),
+            "results": results,
+        }
+
+    @api.model
+    def export_enrolment_beneficiaries_csv(self, wizard_id, payload=None):
+        """Export filtered or selected beneficiaries with eligibility & duplicate columns as CSV."""
+        payload = payload or {}
+        wizard = self.sudo().browse(wizard_id)
+        if not wizard.exists():
+            return {"filename": "beneficiaries.csv", "csv_content": "", "row_count": 0}
+
+        all_enriched = wizard._fetch_all_enriched_refugees(odoo_domain=payload.get("odoo_domain") or "[]")
+        selected_ids = {str(x) for x in (payload.get("selected_ids") or []) if x is not None}
+        if selected_ids:
+            rows = [
+                r
+                for r in all_enriched
+                if str(r.get("internal_record_id") or r.get("functional_record_id")) in selected_ids
+            ]
+        else:
+            rows = wizard._filter_refugee_records(all_enriched, payload)
+
+        csv_text = export_beneficiaries_to_csv(rows)
+        prog_name = wizard.program_id.program_mnemonic if wizard.program_id else ""
+        mnemonic = (prog_name or "refugee_program").replace(" ", "_")
+        return {
+            "filename": f"{mnemonic}_beneficiaries.csv",
+            "csv_content": csv_text,
+            "row_count": len(rows),
+        }
+
+
+class G2PDisbursementCycleCreateWizardRefugee(models.TransientModel):
+    _inherit = "g2p.disbursement.cycle.create.wizard"
+
+    def action_confirm(self):
+        """Require at least one approved Enrolment Cycle before creating a Disbursement Cycle."""
+        self.ensure_one()
+        approved_enrol = self.env["g2p.beneficiary.list"].sudo().search_count([
+            ("program_id", "=", self.program_id.id),
+            ("list_stage", "=", "enrollment"),
+            ("list_workflow_status", "=", "approved_final_enrolment"),
+        ])
+        if not approved_enrol:
+            raise UserError(
+                _(
+                    "Cannot create a Disbursement Cycle for '%s' yet because no Enrolment Cycle has completed final approval. "
+                    "Please approve an Enrolment Cycle first."
+                )
+                % (self.program_id.program_mnemonic or "")
+            )
+        # Keep immediate same-day schedules aligned with Bridge's UTC date when local TZ is ahead of UTC
+        utc_today = datetime.now(timezone.utc).date()
+        local_today = fields.Date.context_today(self)
+        if (
+            self.disbursement_schedule_date
+            and self.disbursement_schedule_date > utc_today
+            and self.disbursement_schedule_date <= local_today
+        ):
+            self.disbursement_schedule_date = utc_today
+        return super().action_confirm()

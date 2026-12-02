@@ -1,0 +1,149 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<templates xml:space="preserve">
+    <t t-name="g2p_registry_type_refugee.ProgramStepNotebook" t-inherit="web.Notebook" t-inherit-mode="primary">
+        <xpath expr="//div[hasclass('o_notebook_headers')]" position="before">
+            <t t-if="showWizardNav">
+                <div class="g2p_wizard_stepper">
+                    <div class="d-flex flex-wrap justify-content-between align-items-center mb-2">
+                        <div class="fw-semibold small text-uppercase text-muted">
+                            Workflow Progress (Step <t t-esc="currentStepNumber"/> of <t t-esc="totalSteps"/>)
+                        </div>
+                        <div t-if="draftSavedTimestamp" class="small text-muted">
+                            <i class="fa fa-floppy-o me-1"/>
+                            <span>Last saved: <t t-esc="draftSavedTimestamp"/></span>
+                        </div>
+                    </div>
+                    <div class="g2p_wizard_stepper_track" role="tablist">
+                        <t t-foreach="stepperSteps" t-as="step" t-key="step.id">
+                            <button type="button"
+                                    t-attf-class="g2p_wizard_step_pill btn-reset #{step.statusClass}"
+                                    t-att-disabled="!step.canNavigate || navState.busy"
+                                    t-att-title="step.tooltip"
+                                    t-on-click.prevent="() => this.onStepperClick(step)">
+                                <span class="g2p_step_num">
+                                    <t t-if="step.hasError"><i class="fa fa-exclamation"/></t>
+                                    <t t-elif="step.isCompleted"><i class="fa fa-check"/></t>
+                                    <t t-else=""><t t-esc="step.number"/></t>
+                                </span>
+                                <span class="g2p_step_label"><t t-esc="step.title"/></span>
+                            </button>
+                        </t>
+                    </div>
+                    <div t-if="navState.validationError"
+                         class="alert alert-danger mt-2 mb-0 py-2 px-3 small d-flex justify-content-between align-items-start"
+                         role="alert">
+                        <div>
+                            <i class="fa fa-exclamation-triangle me-2"/>
+                            <strong><t t-esc="navState.validationStepLabel"/>:</strong>
+                            <span class="ms-1"><t t-esc="navState.validationError"/></span>
+                        </div>
+                        <button type="button" class="btn-close btn-sm ms-2" aria-label="Close"
+                                t-on-click="clearValidationBanner"/>
+                    </div>
+                </div>
+            </t>
+        </xpath>
+
+        <xpath expr="//div[hasclass('o_notebook_content')]" position="after">
+            <div t-if="showWizardNav"
+                 class="g2p_program_wizard_nav d-flex flex-wrap justify-content-between align-items-center mt-3 pt-3 border-top gap-2">
+                <div class="g2p_program_wizard_nav_left">
+                    <button type="button"
+                            class="btn btn-secondary g2p_wizard_back_btn"
+                            t-att-disabled="isFirstStep || navState.busy"
+                            t-on-click.prevent="onBackClick">
+                        <i class="fa fa-arrow-left me-1"/> Back
+                    </button>
+                </div>
+                <div class="g2p_wizard_step_indicator text-muted small fw-semibold">
+                    Step <t t-esc="currentStepNumber"/> of <t t-esc="totalSteps"/>
+                    <t t-if="currentStepTitle"> — <t t-esc="currentStepTitle"/></t>
+                </div>
+                <div class="g2p_program_wizard_nav_right d-flex gap-2">
+                    <button t-if="showSaveDraftButton"
+                            type="button"
+                            class="btn btn-outline-primary g2p_wizard_draft_btn"
+                            t-att-disabled="navState.busy"
+                            t-on-click.prevent="onSaveDraftClick">
+                        <i class="fa fa-floppy-o me-1"/> Save Draft
+                    </button>
+                    <button t-if="showNextButton"
+                            type="button"
+                            class="btn btn-primary g2p_wizard_next_btn"
+                            t-att-disabled="navState.busy"
+                            t-on-click.prevent="onNextClick">
+                        Next <i class="fa fa-arrow-right ms-1"/>
+                    </button>
+                    <button t-if="showSubmitButton"
+                            type="button"
+                            class="btn btn-primary o_form_button_save g2p_wizard_submit_btn"
+                            t-att-disabled="navState.busy"
+                            t-on-click.prevent="onSubmitClick">
+                        <i class="fa fa-check me-1"/> Submit
+                    </button>
+                </div>
+            </div>
+        </xpath>
+    </t>
+
+    <t t-name="g2p_registry_type_refugee.ApprovalsActionWizardNav" t-inherit="g2p_pbms.ApprovalsAction" t-inherit-mode="extension">
+        <xpath expr="//div[hasclass('g2p-tab-headers')]" position="before">
+            <div class="g2p_approvals_summary_bar d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <div class="d-flex flex-wrap align-items-center gap-2">
+                    <span class="badge text-bg-warning">
+                        Pending Queue: <t t-esc="approvalStats.pending"/>
+                    </span>
+                    <span class="badge text-bg-success">
+                        Approved: <t t-esc="approvalStats.approved"/>
+                    </span>
+                    <span class="badge text-bg-danger">
+                        Rejected: <t t-esc="approvalStats.rejected"/>
+                    </span>
+                </div>
+                <div t-if="state.activeTab === 'history'" class="d-flex flex-wrap align-items-center gap-1">
+                    <span class="small text-muted me-1">Filter:</span>
+                    <button type="button"
+                            t-attf-class="btn btn-sm #{historyState.statusFilter === 'all' ? 'btn-primary' : 'btn-outline-secondary'}"
+                            t-on-click="() => this.setHistoryStatusFilter('all')">All Decisions</button>
+                    <button type="button"
+                            t-attf-class="btn btn-sm #{historyState.statusFilter === 'APPROVED' ? 'btn-success' : 'btn-outline-success'}"
+                            t-on-click="() => this.setHistoryStatusFilter('APPROVED')">Approved</button>
+                    <button type="button"
+                            t-attf-class="btn btn-sm #{historyState.statusFilter === 'REJECTED' ? 'btn-danger' : 'btn-outline-danger'}"
+                            t-on-click="() => this.setHistoryStatusFilter('REJECTED')">Rejected</button>
+                    <button type="button"
+                            t-attf-class="btn btn-sm #{historyState.statusFilter === 'PENDING' ? 'btn-warning' : 'btn-outline-warning'}"
+                            t-on-click="() => this.setHistoryStatusFilter('PENDING')">Pending Stages</button>
+                </div>
+            </div>
+        </xpath>
+
+        <xpath expr="//t[@t-if=&quot;state.activeTab === 'history'&quot;]/View" position="attributes">
+            <attribute name="t-key">'history_' + historyState.statusFilter</attribute>
+        </xpath>
+
+        <xpath expr="//div[hasclass('g2p-tab-content')]" position="after">
+            <div class="g2p_program_wizard_nav g2p_approvals_wizard_nav d-flex justify-content-between align-items-center px-3 py-2 border-top bg-white">
+                <div class="g2p_program_wizard_nav_left">
+                    <button type="button"
+                            class="btn btn-secondary g2p_wizard_back_btn"
+                            t-att-disabled="isFirstApprovalStep"
+                            t-on-click.prevent="onApprovalBackClick">
+                        <i class="fa fa-arrow-left me-1"/> Back
+                    </button>
+                </div>
+                <div class="g2p_wizard_step_indicator text-muted small fw-semibold">
+                    Step <t t-esc="currentApprovalStepIndex + 1"/> of <t t-esc="approvalTabs.length"/>
+                    <t t-if="currentApprovalStepTitle"> — <t t-esc="currentApprovalStepTitle"/></t>
+                </div>
+                <div class="g2p_program_wizard_nav_right d-flex gap-2">
+                    <button type="button"
+                            class="btn btn-primary g2p_wizard_next_btn"
+                            t-on-click.prevent="onApprovalNextClick">
+                        Next <i class="fa fa-arrow-right ms-1"/>
+                    </button>
+                </div>
+            </div>
+        </xpath>
+    </t>
+</templates>

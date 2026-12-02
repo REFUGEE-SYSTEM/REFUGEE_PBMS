@@ -183,6 +183,21 @@ def compute_bank_details_summary(
         reconciled_summary = "Unavailable (Bridge status not fetched)"
         reversed_summary = "Unavailable (Bridge status not fetched)"
 
+    notes = (
+        "Allocated amount reflects envelope total for this cycle (no programme budget field exists). "
+        "Bridge get_disbursement_envelope_status returns aggregate counts only."
+    )
+    if bridge_statuses and funds_avail == "PENDING_CHECK":
+        notes += (
+            " Bridge status is PENDING_CHECK: funds check and bank dispatch only run when the "
+            "envelope's disbursement_schedule_date reaches Bridge's current UTC date."
+        )
+    elif bridge_statuses and selected_count > 0 and shipped == 0:
+        notes += (
+            " Bridge dispatched 0 payments yet — verify that entitled beneficiaries have registered financial "
+            "addresses (SPAR) and retry/check Bridge dispatch."
+        )
+
     return {
         "is_inkind": False,
         "allocated_amount": _fmt_qty(total_env_qty, unit) if envelopes else "0",
@@ -194,10 +209,7 @@ def compute_bank_details_summary(
         "funds_blocked_display": blocked_disp,
         "reconciled_summary": reconciled_summary,
         "reversed_summary": reversed_summary,
-        "notes": (
-            "Allocated amount reflects envelope total for this cycle (no programme budget field exists). "
-            "Bridge get_disbursement_envelope_status returns aggregate counts only."
-        ),
+        "notes": notes,
     }
 
 
@@ -251,7 +263,11 @@ def build_disbursement_list_rows(
         func_id = str(reg.get("functional_record_id") or bid)
         name = str(
             reg.get("record_name")
-            or f"{reg.get('given_name', '')} {reg.get('last_name', '')}".strip()
+            or " ".join(
+                str(reg.get(k) or "").strip()
+                for k in ("first_name", "given_name", "middle_name", "last_name")
+                if str(reg.get(k) or "").strip()
+            )
             or "-"
         )
         ent = ent_by_id.get(bid, 0.0)
@@ -302,3 +318,133 @@ def build_disbursement_list_rows(
         )
     ]
     return filtered, counts
+
+
+def _friendly_bg_error(
+    error_code: Optional[str],
+    list_stage: str,
+    has_approved_enrolment: Optional[bool] = None,
+) -> str:
+    err = (error_code or "").strip()
+    if not err:
+        return ""
+    if "NoneType" in err and "not iterable" in err and (list_stage or "").lower() == "disbursement":
+        if has_approved_enrolment:
+            return (
+                "Resolution failed before Enrolment Cycle approval completed. "
+                "Click 'Retry Failed Task' to resolve beneficiaries now."
+            )
+        return "No approved Enrolment Cycle exists for this programme yet. Approve an Enrolment Cycle first."
+    return err
+
+
+def build_processing_scorecard(
+    *,
+    list_stage: Optional[str],
+    eligibility_status: Optional[str],
+    eligibility_attempts: int = 0,
+    eligibility_error: Optional[str] = None,
+    has_approved_enrolment: Optional[bool] = None,
+    computation_status: Optional[str] = None,
+    envelope_status: Optional[str] = None,
+    batch_status: Optional[str] = None,
+    beneficiary_count: int = 0,
+    total_entitlements: int = 0,
+    envelope_count: int = 0,
+    batch_count: int = 0,
+) -> Dict[str, Any]:
+    """Compute a stage-by-stage processing scorecard with counts, percentages, and error details."""
+    from html import escape
+
+    stage_norm = (list_stage or "enrollment").strip().lower()
+    elig_norm = (eligibility_status or "pending").strip().lower()
+    comp_norm = (computation_status or "not_applicable").strip().lower()
+    env_norm = (envelope_status or "not_applicable").strip().lower()
+    batch_norm = (batch_status or "not_applicable").strip().lower()
+
+    steps = []
+    # Stage 1: Resolution
+    elig_done = elig_norm == "complete"
+    elig_fail = elig_norm == "failed"
+    elig_detail = f"{int(beneficiary_count or 0)} resolved"
+    if elig_fail:
+        elig_detail = f"Failed (attempt {int(eligibility_attempts or 0)})"
+    elif elig_norm in ("pending", "processing") and (eligibility_attempts or 0) > 0:
+        elig_detail = f"Attempt {int(eligibility_attempts)}/5"
+    steps.append(("Resolution", elig_norm, elig_done, elig_fail, elig_detail))
+
+    if stage_norm == "disbursement":
+        comp_done = comp_norm == "complete"
+        comp_fail = comp_norm == "failed"
+        if (beneficiary_count or 0) > 0:
+            comp_detail = f"{int(total_entitlements or 0)}/{int(beneficiary_count)} computed"
+        else:
+            comp_detail = "Waiting for resolution"
+        steps.append(("Entitlements", comp_norm, comp_done, comp_fail, comp_detail))
+
+        env_done = env_norm == "complete"
+        env_fail = env_norm == "failed"
+        steps.append(("Envelopes", env_norm, env_done, env_fail, f"{int(envelope_count or 0)} envelope(s)"))
+
+        b_done = batch_norm == "complete"
+        b_fail = batch_norm == "failed"
+        steps.append(("Batches", batch_norm, b_done, b_fail, f"{int(batch_count or 0)} batch(es)"))
+
+    total_steps = len(steps)
+    done_steps = sum(1 for _, _, d, _, _ in steps if d)
+    any_failed = any(f for _, _, _, f, _ in steps)
+    pct = compute_percentage(done_steps, total_steps) or 0
+
+    if any_failed:
+        summary = f"{done_steps}/{total_steps} stages ({pct}%) — Failed"
+        bar_cls = "bg-danger"
+    elif done_steps == total_steps:
+        summary = f"{done_steps}/{total_steps} stages (100%) — Complete"
+        bar_cls = "bg-success"
+    else:
+        summary = f"{done_steps}/{total_steps} stages ({pct}%) — {int(beneficiary_count or 0)} beneficiaries"
+        bar_cls = "bg-warning"
+
+    friendly_err = _friendly_bg_error(
+        eligibility_error, stage_norm, has_approved_enrolment=has_approved_enrolment
+    )
+    chips_html = []
+    for name, st, is_done, is_fail, detail in steps:
+        if is_done:
+            cls = "text-bg-success"
+            icon = "&#10003;"
+        elif is_fail:
+            cls = "text-bg-danger"
+            icon = "&#10007;"
+        elif st in ("pending", "processing"):
+            cls = "text-bg-warning"
+            icon = "&#8987;"
+        else:
+            cls = "text-bg-secondary"
+            icon = "&bull;"
+        chips_html.append(
+            f"<span class='badge {cls} me-1 mb-1'>{icon} {escape(name)}: {escape(detail)}</span>"
+        )
+
+    err_html = (
+        f"<div class='text-danger small mt-1'><strong>Error:</strong> {escape(friendly_err)}</div>"
+        if friendly_err and any_failed
+        else ""
+    )
+    html = (
+        "<div class='g2p_processing_scorecard border rounded p-2 bg-light mt-1'>"
+        "<div class='d-flex justify-content-between align-items-center small fw-semibold mb-1'>"
+        f"<span>Processing Scorecard</span><span>{escape(summary)}</span></div>"
+        "<div class='progress mb-2' style='height: 7px;'>"
+        f"<div class='progress-bar {bar_cls}' role='progressbar' style='width: {pct}%;'></div></div>"
+        f"<div>{''.join(chips_html)}</div>"
+        f"{err_html}"
+        "</div>"
+    )
+    return {
+        "percentage": pct,
+        "completed_stages": done_steps,
+        "total_stages": total_steps,
+        "summary": summary,
+        "html": html,
+    }

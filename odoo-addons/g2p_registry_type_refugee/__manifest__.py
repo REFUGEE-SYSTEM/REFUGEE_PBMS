@@ -8,12 +8,20 @@
     "depends": ["g2p_registry_type_addon", "g2p_pbms", "g2p_registry_addon"],
     "data": [
         "security/ir.model.access.csv",
+        "security/program_access_rules.xml",
         "views/rule_views.xml",
+        "views/program_views.xml",
+        "views/approval_views.xml",
         "views/disbursement_envelope_summary_report_ext.xml",
     ],
     "assets": {
         "web.assets_backend": [
             "g2p_registry_type_refugee/static/src/xml/g2p_beneficiaries_info_refugee.xml",
+            "g2p_registry_type_refugee/static/src/js/refugee_beneficiaries_widget.js",
+            "g2p_registry_type_refugee/static/src/scss/program_wizard_form.scss",
+            "g2p_registry_type_refugee/static/src/xml/program_wizard_form.xml",
+            "g2p_registry_type_refugee/static/src/js/program_wizard_form.js",
+            "g2p_registry_type_refugee/static/src/js/benefit_unit_ugx.js",
         ],
     },
     "installable": True,

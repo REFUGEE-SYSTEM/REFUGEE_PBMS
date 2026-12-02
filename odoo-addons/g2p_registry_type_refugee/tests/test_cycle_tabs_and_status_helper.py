@@ -10,6 +10,7 @@ sys.path.insert(
 
 from cycle_tabs_and_status_helper import (
     build_disbursement_list_rows,
+    build_processing_scorecard,
     compute_bank_details_summary,
     compute_percentage,
     format_process_status_label,
@@ -116,6 +117,50 @@ class TestCycleTabsAndStatusHelper(unittest.TestCase):
         self.assertEqual(len(filtered), 1)
         self.assertEqual(filtered[0]["functional_id"], "RF-002")
         self.assertEqual(filtered[0]["entitlement_display"], "0 units (Wheelchair)")
+
+    def test_processing_scorecard(self):
+        disb_failed = build_processing_scorecard(
+            list_stage="disbursement",
+            eligibility_status="failed",
+            eligibility_attempts=5,
+            eligibility_error="'NoneType' object is not iterable",
+            computation_status="not_applicable",
+            envelope_status="not_applicable",
+            batch_status="not_applicable",
+            beneficiary_count=0,
+            total_entitlements=0,
+            envelope_count=0,
+            batch_count=0,
+        )
+        self.assertIn("0%", disb_failed["summary"])
+        self.assertIn("No approved Enrolment Cycle exists", disb_failed["html"])
+        self.assertIn("attempt 5", disb_failed["html"])
+
+        disb_retry = build_processing_scorecard(
+            list_stage="disbursement",
+            eligibility_status="failed",
+            eligibility_attempts=5,
+            eligibility_error="'NoneType' object is not iterable",
+            has_approved_enrolment=True,
+        )
+        self.assertIn("Retry Failed Task", disb_retry["html"])
+
+        disb_done = build_processing_scorecard(
+            list_stage="disbursement",
+            eligibility_status="complete",
+            eligibility_attempts=1,
+            eligibility_error="",
+            computation_status="complete",
+            envelope_status="complete",
+            batch_status="complete",
+            beneficiary_count=18,
+            total_entitlements=18,
+            envelope_count=1,
+            batch_count=1,
+        )
+        self.assertEqual(disb_done["percentage"], 100)
+        self.assertIn("100%", disb_done["summary"])
+        self.assertIn("18/18 computed", disb_done["html"])
 
 
 if __name__ == "__main__":

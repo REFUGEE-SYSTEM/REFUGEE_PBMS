@@ -1,3 +1,7 @@
 id,name,model_id:id,group_id:id,perm_read,perm_write,perm_create,perm_unlink
+access_g2p_register_refugees_viewer,Read Refugee Registry,model_g2p_register_refugees,g2p_pbms.group_beneficiary_list_viewer,1,0,0,0
+access_g2p_register_refugees_editor,Write Refugee Registry,model_g2p_register_refugees,g2p_pbms.group_beneficiary_list_editor,1,1,1,1
 access_g2p_refugee_disbursement_list_line_viewer,g2p.refugee.disbursement.list.line viewer,model_g2p_refugee_disbursement_list_line,g2p_pbms.group_beneficiary_list_viewer,1,1,1,1
 access_g2p_refugee_disbursement_list_line_editor,g2p.refugee.disbursement.list.line editor,model_g2p_refugee_disbursement_list_line,g2p_pbms.group_beneficiary_list_editor,1,1,1,1
+access_ir_ui_view_pbms_program_viewer,Read UI View for PBMS Program Viewer,base.model_ir_ui_view,g2p_pbms.group_program_viewer,1,0,0,0
+access_ir_ui_view_pbms_list_viewer,Read UI View for PBMS Beneficiary List Viewer,base.model_ir_ui_view,g2p_pbms.group_beneficiary_list_viewer,1,0,0,0

@@ -26,6 +26,20 @@
         </field>
     </record>
 
+    <record id="view_g2p_entitlement_rule_definition_tree_align" model="ir.ui.view">
+        <field name="name">g2p.entitlement.rule.definition.tree.align</field>
+        <field name="model">g2p.entitlement.rule.definition</field>
+        <field name="inherit_id" ref="g2p_pbms.view_g2p_entitlement_rule_definition_tree"/>
+        <field name="arch" type="xml">
+            <xpath expr="//field[@name='quantity']" position="attributes">
+                <attribute name="class">text-start</attribute>
+            </xpath>
+            <xpath expr="//field[@name='measurement_unit']" position="attributes">
+                <attribute name="class">text-start ps-3</attribute>
+            </xpath>
+        </field>
+    </record>
+
     <record id="view_g2p_priority_rule_definition_form_refugee" model="ir.ui.view">
         <field name="name">g2p.priority.rule.definition.form.refugee</field>
         <field name="model">g2p.priority.rule.definition</field>
@@ -57,10 +71,13 @@
         <field name="model">g2p.bgtask.summary.wizard</field>
         <field name="inherit_id" ref="g2p_pbms.view_g2p_eligibility_summary_wizard_form"/>
         <field name="arch" type="xml">
-            <!-- Refresh button in header -->
+            <!-- Refresh & Retry Failed Task buttons in header -->
             <xpath expr="//header/button[@name='action_wizard_approve']" position="before">
                 <button name="action_refresh_snapshot" type="object" string="Refresh"
                         class="btn-secondary" icon="fa-refresh"/>
+                <button name="action_retry_failed_tasks" type="object" string="Retry Failed Task"
+                        class="btn-warning" icon="fa-repeat"
+                        invisible="eligibility_process_status != 'failed' and computation_status != 'failed' and envelope_status != 'failed' and disbursement_batch_status != 'failed'"/>
             </xpath>
 
             <!-- As of timestamp in Workflow group -->
@@ -88,6 +105,17 @@
                        decoration-success="eligibility_process_status == 'complete'"
                        decoration-danger="eligibility_process_status == 'failed'"
                        decoration-warning="eligibility_process_status in ('pending', 'processing')"/>
+                <field name="processing_scorecard_summary" string="Progress" widget="badge" readonly="1"
+                       invisible="eligibility_process_status == 'not_applicable'"
+                       decoration-success="eligibility_process_status == 'complete' and (list_stage != 'disbursement' or (computation_status == 'complete' and envelope_status == 'complete' and disbursement_batch_status == 'complete'))"
+                       decoration-danger="eligibility_process_status == 'failed' or computation_status == 'failed' or envelope_status == 'failed' or disbursement_batch_status == 'failed'"
+                       decoration-warning="eligibility_process_status in ('pending', 'processing') or computation_status in ('pending', 'processing') or envelope_status in ('pending', 'processing') or disbursement_batch_status in ('pending', 'processing')"/>
+            </xpath>
+
+            <xpath expr="//sheet/div[hasclass('row')]" position="after">
+                <div class="mb-3" invisible="not cycle_name or eligibility_process_status == 'not_applicable'">
+                    <field name="processing_scorecard_html" nolabel="1" readonly="1"/>
+                </div>
             </xpath>
 
             <xpath expr="//field[@name='computation_status']" position="attributes">
