@@ -82,7 +82,12 @@ def entitlement_summary_worker(id: int):
             bg_task_session.rollback()
             pbms_session.rollback()
 
-            beneficiary_list.entitlement_number_of_attempts += 1
+            if beneficiary_list is None:
+                _logger.error("Cannot update entitlement summary status: beneficiary list %s does not exist", id)
+                raise
+            beneficiary_list.entitlement_number_of_attempts = (
+                beneficiary_list.entitlement_number_of_attempts or 0
+            ) + 1
             beneficiary_list.entitlement_processed_date = datetime.now(timezone.utc)
             beneficiary_list.entitlement_process_status = (
                 StatusEnum.pending.value
