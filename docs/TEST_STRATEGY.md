@@ -32,9 +32,11 @@
 - Programme configuration, benefit-code limits, eligibility and entitlement rules.
 - Eligibility-domain parser rejects malformed, incomplete and unsupported expressions (fail-closed).
 - Enrolment cycle/list processing and asynchronous worker status transitions.
-- Approval queue visibility, role/stage authorization, rejection reason validation and approval audit.
+- Staff-facing enrolment RPCs: eligibility filtering, pagination, selected-record validation and CSV export.
+- Approval queue visibility, role/stage authorization, rejection reason validation, XML-RPC-safe action responses and approval audit.
 - Separation of duties: list creator, cycle creator and previous-stage reviewer cannot approve.
 - Direct approval-history/list-status modification denial and immutable audit log.
+- Disbursement-cycle wizard rejects cycle creation before final enrolment approval.
 - Disbursement cycle/list processing is restricted to the previously approved enrolment IDs, even when a new registry record becomes eligible after approval.
 - Entitlement calculation, summary helper generation and worker retry/error handling.
 - Cash and in-kind reporting, zero-entitlement rows, missing bank data and status labels.
@@ -44,6 +46,14 @@
 ## Deliberate integration boundary
 
 The standalone PBMS stack documents G2P Bridge/SPAR payout integration as out of scope. PBMS CI therefore tests programme, eligibility, approval, entitlement, summary and disbursement API contracts, but must not claim to verify a real bank payout or MT940 reconciliation. Those flows belong in the separate Refugee-G2P-Bridge end-to-end suite.
+
+## Explicitly unverified integration areas
+
+- **Odoo browser UI automation**: CI validates XML/JavaScript syntax and the server-side RPCs behind staff workflows, but it does not yet automate a real browser session through Odoo menus, forms, tabs, search widgets and report downloads.
+- **Full OIDC redirect/callback**: CI provisions a Keycloak realm and checks token claims and Odoo role mapping; the standalone PBMS stack still uses native Odoo login, so the complete browser OIDC callback is not claimed as covered.
+- **Bridge/SPAR payout and MT940 reconciliation**: intentionally outside this standalone PBMS stack; verify these through the separate Bridge/SPAR integration suite.
+- **Upgrade/migration path**: CI installs the addon into a fresh disposable database. Upgrade from a populated production-like database and rollback/recovery are not yet exercised.
+- **Load and resilience**: worker retry helpers are covered, but concurrent large lists, duplicate task delivery, broker/database outage recovery and sustained-load behavior need a dedicated stress suite.
 
 ## Business-rule clarification required
 
