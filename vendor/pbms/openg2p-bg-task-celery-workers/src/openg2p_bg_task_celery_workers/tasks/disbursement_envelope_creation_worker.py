@@ -140,7 +140,12 @@ def disbursement_envelope_creation_worker(id: int):
             pbms_session.rollback()
             bg_task_session.rollback()
 
-            beneficiary_list.envelope_creation_number_of_attempts += 1
+            if beneficiary_list is None:
+                _logger.error("Cannot update envelope status: beneficiary list %s does not exist", id)
+                raise
+            beneficiary_list.envelope_creation_number_of_attempts = (
+                beneficiary_list.envelope_creation_number_of_attempts or 0
+            ) + 1
             beneficiary_list.envelope_creation_status = (
                 StatusEnum.pending.value
                 if beneficiary_list.envelope_creation_number_of_attempts
