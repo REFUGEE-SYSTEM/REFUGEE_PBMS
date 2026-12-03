@@ -58,5 +58,6 @@ INSERT INTO public.g2p_register_refugees (
     ('ci-refugee-002', 'RF-CI-002', 'FID-CI-002', 'Amina Two', 'Amina', 'Two', 'FEMALE', '1992-02-02', 'SSD', 'SSD', 'RECOGNISED_REFUGEE', 'PRESENT', 'ACTIVE', '2020-02-01', 'Camp A', 'UGA', 'ACTIVE', 'MARRIED', 'ARABIC'),
     ('ci-refugee-003', 'RF-CI-003', 'FID-CI-003', 'John Three', 'John', 'Three', 'MALE', '1988-03-03', 'COD', 'COD', 'RECOGNISED_REFUGEE', 'PRESENT', 'ACTIVE', '2019-03-01', 'Camp B', 'UGA', 'ACTIVE', 'SINGLE', 'FRENCH'),
     ('ci-refugee-004', 'RF-CI-004', 'FID-CI-004', 'Amina Four', 'Amina', 'Four', 'FEMALE', '1995-04-04', 'SOM', 'SOM', 'ASYLUM_SEEKER_LODGED', 'PRESENT', 'ACTIVE', '2021-04-01', 'Camp B', 'UGA', 'ACTIVE', 'SINGLE', 'SOMALI'),
-    ('ci-refugee-005', 'RF-CI-005', 'FID-CI-005', 'Amina Five', 'Amina', 'Five', 'FEMALE', '1970-05-05', 'SSD', 'SSD', 'RECOGNISED_REFUGEE', 'DECEASED', 'CLOSED', '2010-05-01', 'Camp C', 'UGA', 'DECEASED', 'SINGLE', 'ENGLISH')
+    ('ci-refugee-005', 'RF-CI-005', 'FID-CI-005', 'Amina Five', 'Amina', 'Five', 'FEMALE', '1970-05-05', 'SSD', 'SSD', 'RECOGNISED_REFUGEE', 'DECEASED', 'CLOSED', '2010-05-01', 'Camp C', 'UGA', 'DECEASED', 'SINGLE', 'ENGLISH'),
+    ('ci-refugee-006', 'RF-CI-006', 'FID-CI-006', 'Musa Six', 'Musa', 'Six', 'MALE', '1991-06-06', 'SSD', 'SSD', 'ASYLUM_SEEKER_LODGED', 'PRESENT', 'ACTIVE', '2020-06-01', 'Camp D', 'UGA', 'ACTIVE', 'SINGLE', 'ENGLISH')
 ON CONFLICT (internal_record_id) DO NOTHING;
