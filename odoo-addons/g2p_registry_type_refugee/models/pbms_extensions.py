@@ -54,6 +54,26 @@ LIST_CREATOR_GROUPS = (
 )
 
 
+def _require_approved_enrolment(env, program_id):
+    """Block every disbursement-cycle creation path until final enrolment approval."""
+    if not program_id:
+        return
+    approved_enrol = env["g2p.beneficiary.list"].sudo().search_count([
+        ("program_id", "=", program_id),
+        ("list_stage", "=", "enrollment"),
+        ("list_workflow_status", "=", "approved_final_enrolment"),
+    ])
+    if not approved_enrol:
+        program = env["g2p.program.definition"].sudo().browse(program_id)
+        raise UserError(
+            _(
+                "Cannot create a Disbursement Cycle for '%s' yet because no Enrolment Cycle "
+                "has completed final approval. Please approve an Enrolment Cycle first."
+            )
+            % (program.program_mnemonic or "")
+        )
+
+
 def _check_any_pbms_group(env, group_xmlids, message, action_name="pbms_action", target_model="g2p.program.definition"):
     """Raise AccessError unless running as system superuser or holding at least one group."""
     if env.su and env.user.id == 1:
@@ -1280,6 +1300,7 @@ class G2PDisbursementCycleRefugee(models.Model):
             DISBURSEMENT_CYCLE_CREATOR_GROUPS,
             _("You do not have permission to create disbursement cycles."),
         )
+        _require_approved_enrolment(self.env, vals.get("program_id"))
         return super().create(vals)
 
     def action_open_create_wizard(self):
@@ -1338,19 +1359,7 @@ class G2PDisbursementCycleCreateWizardRefugee(models.TransientModel):
             DISBURSEMENT_CYCLE_CREATOR_GROUPS,
             _("You do not have permission to create disbursement cycles."),
         )
-        approved_enrol = self.env["g2p.beneficiary.list"].sudo().search_count([
-            ("program_id", "=", self.program_id.id),
-            ("list_stage", "=", "enrollment"),
-            ("list_workflow_status", "=", "approved_final_enrolment"),
-        ])
-        if not approved_enrol:
-            raise UserError(
-                _(
-                    "Cannot create a Disbursement Cycle for '%s' yet because no Enrolment Cycle has completed final approval. "
-                    "Please approve an Enrolment Cycle first."
-                )
-                % (self.program_id.program_mnemonic or "")
-            )
+        _require_approved_enrolment(self.env, self.program_id.id)
         # Keep immediate same-day schedules aligned with Bridge's UTC date when local TZ is ahead of UTC
         utc_today = datetime.now(timezone.utc).date()
         local_today = fields.Date.context_today(self)
