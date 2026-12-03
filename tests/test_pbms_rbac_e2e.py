@@ -33,9 +33,9 @@ KEYCLOAK_TOKEN_URL = os.getenv(
     "http://127.0.0.1:8280/realms/refugee/protocol/openid-connect/token",
 )
 KEYCLOAK_CLIENT_ID = os.getenv("PBMS_KEYCLOAK_CLIENT_ID", "portal-hub")
-KEYCLOAK_ADMIN_PASSWORD = os.getenv("PBMS_KEYCLOAK_TEST_ADMIN_PASSWORD", "admin")
+KEYCLOAK_ADMIN_PASSWORD = os.getenv("PBMS_KEYCLOAK_TEST_ADMIN_PASSWORD", "ci-admin-password")
 KEYCLOAK_ALEX_USERNAME = os.getenv("PBMS_KEYCLOAK_TEST_ALEX_USERNAME", "alex.carter")
-KEYCLOAK_ALEX_PASSWORD = os.getenv("PBMS_KEYCLOAK_TEST_ALEX_PASSWORD", "alex-password")
+KEYCLOAK_ALEX_PASSWORD = os.getenv("PBMS_KEYCLOAK_TEST_ALEX_PASSWORD", "ci-alex-password")
 ODOO_CONTAINER = os.getenv("PBMS_ODOO_CONTAINER", "refugee-pbms-pbms-odoo-1")
 
 
