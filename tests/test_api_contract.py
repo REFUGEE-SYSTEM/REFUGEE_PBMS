@@ -56,8 +56,11 @@ class StaffApiContractTests(unittest.TestCase):
             "/disbursement_batch",
         ):
             with self.subTest(path=path):
-                status, _ = request(path, "POST", {})
-                self.assertEqual(status, 422)
+                status, body = request(path, "POST", {})
+                # OpenG2P FastAPI common maps Pydantic request-validation errors to HTTP 400;
+                # standard FastAPI installations may expose the same contract as HTTP 422.
+                self.assertIn(status, (400, 422))
+                self.assertTrue(body, f"Expected a validation response body for {path}")
 
 
 if __name__ == "__main__":
