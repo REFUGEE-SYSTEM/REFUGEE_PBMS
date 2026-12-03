@@ -1,0 +1,203 @@
+name: Refugee PBMS CI
+
+on:
+  push:
+    branches: [develop, "ci/**"]
+  pull_request:
+    branches: [develop]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # Keep push and PR validation independent; never cancel a running PBMS test.
+  group: refugee-pbms-ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  static-validation:
+    name: Static checks and helper unit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Compile Python source
+        run: python -m compileall -q scripts tests odoo-addons/g2p_registry_type_refugee vendor/pbms
+
+      - name: Validate shell scripts
+        run: |
+          set -euo pipefail
+          find scripts -maxdepth 1 -type f -name '*.sh' -print0 |
+            while IFS= read -r -d '' file; do bash -n "$file"; done
+
+      - name: Validate JavaScript syntax
+        run: |
+          set -euo pipefail
+          find odoo-addons -type f -name '*.js' -print0 |
+            while IFS= read -r -d '' file; do node --check "$file"; done
+
+      - name: Validate Odoo XML, CSV and manifest
+        run: |
+          python - <<'PY'
+          import ast, csv
+          from pathlib import Path
+          from xml.etree import ElementTree
+
+          addon = Path("odoo-addons/g2p_registry_type_refugee")
+          xml_files = list(addon.rglob("*.xml"))
+          csv_files = list(addon.rglob("*.csv"))
+          for path in xml_files:
+              ElementTree.parse(path)
+          for path in csv_files:
+              with path.open(newline="", encoding="utf-8") as handle:
+                  list(csv.reader(handle))
+          manifest = ast.literal_eval((addon / "__manifest__.py").read_text())
+          assert manifest.get("installable") is True
+          assert "g2p_pbms_program_access" in manifest.get("depends", [])
+          print(f"Validated {len(xml_files)} XML files and {len(csv_files)} CSV files.")
+          PY
+
+      - name: Run pure Odoo helper and RBAC unit tests
+        run: python -m unittest discover -s odoo-addons/g2p_registry_type_refugee/tests -p 'test_*.py' -v
+
+      - name: Validate isolated Docker Compose configuration
+        run: |
+          ./scripts/init-env.sh
+          docker compose config --quiet
+
+      - name: Check patch whitespace
+        run: git diff --check
+
+  live-integration:
+    name: Odoo, Keycloak, Registry, API and Celery integration
+    runs-on: ubuntu-24.04
+    needs: static-validation
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Generate disposable PBMS environment
+        run: ./scripts/init-env.sh
+
+      - name: Start isolated Keycloak test realm
+        run: |
+          docker run -d --name refugee-registry-keycloak-1 -p 8280:8080 \
+            -v "$GITHUB_WORKSPACE/tests/fixtures/refugee-realm.json:/opt/keycloak/data/import/refugee-realm.json:ro" \
+            quay.io/keycloak/keycloak:26.0.0 start-dev --import-realm
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8280/realms/refugee/.well-known/openid-configuration >/dev/null; then
+              exit 0
+            fi
+            sleep 5
+          done
+          docker logs refugee-registry-keycloak-1
+          exit 1
+
+      - name: Start disposable Refugee Registry PostgreSQL
+        run: docker compose -p refugee-registry -f tests/fixtures/registry-compose.yml up -d --wait
+
+      - name: Pull the pinned PBMS Odoo runtime
+        run: docker pull openg2p/openg2p-pbms-core@sha256:6b4d4a40b11644ec9cb5133bfcd622aca45aa6ecd71880b9f92db149450a86f8
+
+      - name: Grant PBMS read-only access to the test registry
+        run: ./scripts/grant-registry-readonly.sh refugee-registry
+
+      - name: Build, install and start the complete PBMS stack
+        run: ./scripts/up.sh
+
+      - name: Seed RWCNSP and RICAP programmes
+        run: ./scripts/seed-programs.sh
+
+      - name: Prepare deterministic Odoo administrator and approver users
+        run: python tests/prepare_ci_users.py
+
+      - name: Run stack health and Odoo smoke checks
+        run: ./scripts/smoke-test.sh
+
+      - name: Test registry read-only boundary
+        run: python tests/test_registry_readonly.py
+
+      - name: Test Staff Portal API contracts
+        run: python tests/test_api_contract.py
+
+      - name: Test seeded RWCNSP and RICAP configuration
+        run: python tests/test_seeded_programs.py
+
+      - name: Test live Keycloak claims, Odoo RBAC, SoD and audit immutability
+        env:
+          PBMS_ODOO_URL: http://127.0.0.1:8369
+          PBMS_ODOO_CONTAINER: refugee-pbms-pbms-odoo-1
+          PBMS_KEYCLOAK_CLIENT_ID: portal-hub
+          PBMS_KEYCLOAK_TEST_ADMIN_PASSWORD: admin
+          PBMS_KEYCLOAK_TEST_ALEX_PASSWORD: alex-password
+        run: |
+          set -a
+          source .env
+          set +a
+          python tests/test_pbms_rbac_e2e.py
+
+      - name: Test live eligibility, approval and entitlement processing for both programmes
+        env:
+          PBMS_ODOO_URL: http://127.0.0.1:8369
+          PBMS_CI_ALEX_PASSWORD: ci-alex-password
+        run: |
+          set -a
+          source .env
+          set +a
+          python tests/test_beneficiary_processing_e2e.py
+
+      - name: Verify Celery worker task registration
+        run: |
+          worker_id="$(docker compose ps -q pbms-celery-worker)"
+          docker cp tests/test_celery_contracts.py "$worker_id:/tmp/test_celery_contracts.py"
+          docker compose exec -T pbms-celery-worker python3 /tmp/test_celery_contracts.py
+
+      - name: Verify Celery beat schedule registration
+        run: |
+          beat_id="$(docker compose ps -q pbms-celery-beat)"
+          docker cp tests/test_celery_contracts.py "$beat_id:/tmp/test_celery_contracts.py"
+          docker compose exec -T pbms-celery-beat python3 /tmp/test_celery_contracts.py
+
+      - name: Collect service diagnostics on failure
+        if: failure()
+        run: |
+          mkdir -p ci-artifacts
+          docker compose ps --all > ci-artifacts/pbms-compose-ps.txt 2>&1 || true
+          docker compose logs --no-color > ci-artifacts/pbms-compose-logs.txt 2>&1 || true
+          docker logs refugee-registry-keycloak-1 > ci-artifacts/keycloak.log 2>&1 || true
+          docker compose -p refugee-registry -f tests/fixtures/registry-compose.yml logs --no-color > ci-artifacts/registry-db.log 2>&1 || true
+
+      - name: Upload integration diagnostics
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: refugee-pbms-ci-diagnostics
+          path: ci-artifacts/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Stop PBMS and remove disposable volumes
+        if: always()
+        run: docker compose down --volumes --remove-orphans
+
+      - name: Stop disposable Registry database
+        if: always()
+        run: docker compose -p refugee-registry -f tests/fixtures/registry-compose.yml down --volumes --remove-orphans
+
+      - name: Stop Keycloak test realm
+        if: always()
+        run: docker rm -f refugee-registry-keycloak-1 || true
