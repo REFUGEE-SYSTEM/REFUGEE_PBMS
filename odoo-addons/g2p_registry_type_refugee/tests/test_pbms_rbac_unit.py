@@ -44,6 +44,13 @@ class TestPbmsRbacUnit(unittest.TestCase):
             self.resolver({"portal_pbms", "pbms_staff"}, username="staff"),
             "staff",
         )
+        self.assertEqual(
+            self.resolver({"portal_pbms", "pbms_disbursement_approver"}, username="finance.user"),
+            "disbursement_approver",
+        )
+        # PBMS-specific roles alone must never grant access without the portal scope.
+        self.assertIsNone(self.resolver({"pbms_admin"}, username="admin"))
+        self.assertIsNone(self.resolver({"pbms_approver"}, username="alex.carter"))
         # Fallback by canonical username when role claim omitted
         self.assertEqual(self.resolver({"portal_pbms"}, username="admin"), "admin")
         self.assertEqual(
