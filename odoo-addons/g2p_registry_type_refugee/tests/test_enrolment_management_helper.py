@@ -58,6 +58,44 @@ class TestEnrolmentManagementHelper(unittest.TestCase):
         self.assertFalse(matched)
         self.assertTrue(any("Incomplete" in reason for reason in reasons))
 
+    def test_supported_domain_operators_and_missing_values(self):
+        record = {
+            "record_name": "Amina Hassan",
+            "gender": "Female",
+            "nationality": "Somali",
+            "legal_status": "Recognised Refugee",
+            "age": 24,
+        }
+        cases = [
+            ('[("gender", "!=", "Male")]', True),
+            ('[("record_name", "ilike", "amina")]', True),
+            ('[("record_name", "not ilike", "john")]', True),
+            ('[("nationality", "in", ["Somali", "Sudanese"])]', True),
+            ('[("legal_status", "not in", ["Asylum Seeker"])]', True),
+            ('[("age", ">=", 18)]', True),
+            ('[("age", "<", 18)]', False),
+            ('[("missing_field", "=", False)]', True),
+        ]
+        for expression, expected in cases:
+            with self.subTest(expression=expression):
+                matched, reasons = evaluate_domain_expression(record, expression)
+                self.assertEqual(matched, expected, reasons)
+
+    def test_polish_prefix_and_implicit_and_semantics(self):
+        record = {"gender": "Female", "age": 24}
+        expressions = [
+            ('["|", ("gender", "=", "Female"), ("gender", "=", "Male")]', True),
+            ('["&", ("gender", "=", "Female"), ("age", ">=", 18)]', True),
+            ('["!", ("gender", "=", "Male")]', True),
+            ('[("gender", "=", "Female"), ("age", ">=", 18)]', True),
+            ('[("gender", "=", "Female"), ("age", "<", 18)]', False),
+            ("[]", True),
+        ]
+        for expression, expected in expressions:
+            with self.subTest(expression=expression):
+                matched, reasons = evaluate_domain_expression(record, expression)
+                self.assertEqual(matched, expected, reasons)
+
     def test_eligibility_and_rejection_reasons(self):
         rules = [{"name": "Active Refugee", "pbms_domain": '[("legal_status", "=", "Refugee")]'}]
         good = evaluate_beneficiary_eligibility(
