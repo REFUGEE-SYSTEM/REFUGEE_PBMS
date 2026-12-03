@@ -4,7 +4,7 @@
 
 1. **Static and packaging validation**
    - Python compilation, shell syntax, JavaScript syntax, XML parsing, CSV structure and Docker Compose rendering.
-   - Install/manifest dependency checks and all pure helper unit tests.
+   - Addon manifest dependencies and all pure helper unit tests.
 2. **Registry security integration**
    - Disposable PostgreSQL instance with representative refugee records.
    - Execute the production read-only grant script.
@@ -12,7 +12,7 @@
 3. **Odoo and RBAC integration**
    - Fresh Odoo database and addon installation.
    - Seed deterministic administrator and approver users.
-   - Keycloak realm with test-only OIDC users and role claims.
+   - Keycloak test realm for role-claim assertions; this does not represent a full Odoo OIDC callback in the default stack.
    - Programme, cycle, approval, separation-of-duties, direct-write denial and audit immutability checks.
 4. **Programme configuration regression**
    - RWCNSP and RICAP programme, benefit-code, eligibility and entitlement configuration.
@@ -21,7 +21,7 @@
    - Health, OpenAPI route registration, required request-body validation and documentation endpoint.
 6. **Celery contracts and live processing**
    - Worker task registration and beat schedule registration.
-   - Live beneficiary eligibility and entitlement processing against the disposable Refugee Registry database.
+   - Live beneficiary eligibility, approval and entitlement processing against the disposable Refugee Registry database.
 7. **Diagnostics**
    - Preserve Compose status and service logs on failed CI runs; always remove disposable containers and volumes.
 
@@ -45,4 +45,4 @@ The standalone PBMS stack documents G2P Bridge/SPAR payout integration as out of
 
 ## Business-rule clarification required
 
-The current RICAP seed description mentions beneficiaries aged 18 or older and vulnerability criteria, but its actual eligibility domain currently checks only legal_status = RECOGNISED_REFUGEE; its entitlement rule checks marital_status = SINGLE. RWCNSP's eligibility rule currently checks only gender = FEMALE, while its entitlement rule checks lifecycle_status = ACTIVE. CI should preserve and verify the current configured rules until the programme owner confirms the intended age, vulnerability, pregnancy/lactation and other qualification criteria. Do not silently broaden or narrow eligibility in test code.
+The current RICAP seed description mentions beneficiaries aged 18 or older and vulnerability criteria, but its actual eligibility domain currently checks only legal_status = RECOGNISED_REFUGEE; its entitlement rule checks marital_status = SINGLE. RWCNSP's eligibility rule currently checks only gender = FEMALE, while its entitlement rule checks lifecycle_status = ACTIVE. CI preserves and verifies these configured rules until the programme owner confirms the intended age, vulnerability, pregnancy/lactation and other qualification criteria. Do not silently broaden or narrow eligibility in test code.
