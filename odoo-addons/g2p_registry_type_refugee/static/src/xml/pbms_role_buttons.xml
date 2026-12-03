@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<templates xml:space="preserve">
+    <t t-name="g2p_registry_type_refugee.ListViewButtonsRoleGuard" t-inherit="web.ListView.Buttons" t-inherit-mode="extension">
+        <xpath expr="//button[contains(@class, 'o_list_button_add_program')]" position="attributes">
+            <attribute name="t-if">model.root.resModel == 'g2p.program.definition' and (permissions.canCreateProgram or permissions.canCreateProgramRole) and env.searchModel and env.searchModel.context and env.searchModel.context.program_view_mode and env.searchModel.context.program_view_mode != 'management'</attribute>
+        </xpath>
+        <xpath expr="//button[contains(@class, 'o_list_button_add_enrollment_cycle')]" position="attributes">
+            <attribute name="t-if">model.root.resModel == 'g2p.enrollment.cycle' and permissions.canCreateEnrollmentCycle</attribute>
+        </xpath>
+        <xpath expr="//button[contains(@class, 'o_list_button_add_disbursement_cycle')]" position="attributes">
+            <attribute name="t-if">model.root.resModel == 'g2p.disbursement.cycle' and permissions.canCreateDisbursementCycle</attribute>
+        </xpath>
+    </t>
+</templates>

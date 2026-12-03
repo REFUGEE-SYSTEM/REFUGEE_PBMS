@@ -4,7 +4,10 @@ import logging
 import requests
 
 from odoo import _, api, fields, models
-from odoo.exceptions import UserError
+from odoo.addons.g2p_pbms_program_access.models.program_definition import (
+    G2PProgramDefinition as ProgramAccessDefinition,
+)
+from odoo.exceptions import AccessError, UserError
 
 from .cycle_tabs_and_status_helper import (
     build_disbursement_list_rows,
@@ -26,6 +29,47 @@ from .program_enhancements_helper import (
 from .registry_type import G2PRegistryType
 
 _logger = logging.getLogger(__name__)
+
+PROGRAM_CREATOR_GROUPS = (
+    "g2p_pbms.group_program_editor",
+    "g2p_pbms.group_program_administration",
+    "g2p_pbms.group_program_super_administration",
+)
+ENROLMENT_CYCLE_CREATOR_GROUPS = (
+    "g2p_pbms.group_enrolment_editor",
+    "g2p_pbms.group_enrolment_operation",
+    "g2p_pbms.group_program_administration",
+    "g2p_pbms.group_program_super_administration",
+)
+DISBURSEMENT_CYCLE_CREATOR_GROUPS = (
+    "g2p_pbms.group_disbursement_editor",
+    "g2p_pbms.group_disbursement_operation",
+    "g2p_pbms.group_program_administration",
+    "g2p_pbms.group_program_super_administration",
+)
+LIST_CREATOR_GROUPS = (
+    "g2p_pbms.group_beneficiary_list_editor",
+    "g2p_pbms.group_program_administration",
+    "g2p_pbms.group_program_super_administration",
+)
+
+
+def _check_any_pbms_group(env, group_xmlids, message, action_name="pbms_action", target_model="g2p.program.definition"):
+    """Raise AccessError unless running as system superuser or holding at least one group."""
+    if env.su and env.user.id == 1:
+        return
+    user = env.user
+    if not any(user.has_group(xmlid) for xmlid in group_xmlids):
+        if "g2p.pbms.audit.log" in env:
+            env["g2p.pbms.audit.log"].log_event(
+                "access_denied",
+                "DENIED",
+                target_model=target_model,
+                action_name=action_name,
+                reason=message,
+                persist_on_rollback=True,
+            )
+        raise AccessError(message)
 
 
 class G2PProgramDefinitionRefugee(models.Model):
@@ -186,6 +230,86 @@ class G2PProgramDefinitionRefugee(models.Model):
                 else "-",
             })
 
+    @api.model_create_multi
+    def create(self, vals_list):
+        _check_any_pbms_group(
+            self.env,
+            PROGRAM_CREATOR_GROUPS,
+            _("You do not have permission to create programmes."),
+        )
+        if self.env.user.has_group("g2p_pbms.group_program_super_administration"):
+            return super().create(vals_list)
+
+        # Staff (Program Administration / Program Editor) can create programmes
+        # without holding Program Super Administration (which implies approver roles).
+        self.check_access_rights("create")
+        records = self.browse()
+        category = self.env.ref(
+            "g2p_pbms_program_access.g2p_pbms_program_access",
+            raise_if_not_found=False,
+        )
+        ResGroups = self.env["res.groups"].sudo()
+        for vals in vals_list:
+            rec = super(ProgramAccessDefinition, self).create(vals)
+            if category and rec.program_mnemonic:
+                if not ResGroups.search([("name", "=", rec.program_mnemonic)], limit=1):
+                    ResGroups.create({
+                        "name": rec.program_mnemonic,
+                        "category_id": category.id,
+                    })
+            records |= rec
+        return records
+
+    def write(self, vals):
+        if "program_mnemonic" in vals and not self.env.user.has_group(
+            "g2p_pbms.group_program_super_administration"
+        ):
+            _check_any_pbms_group(
+                self.env,
+                PROGRAM_CREATOR_GROUPS,
+                _("You do not have permission to update programmes."),
+            )
+            self.check_access_rights("write")
+            self.check_access_rule("write")
+            category = self.env.ref(
+                "g2p_pbms_program_access.g2p_pbms_program_access",
+                raise_if_not_found=False,
+            )
+            ResGroups = self.env["res.groups"].sudo()
+            new_mnemonic = vals["program_mnemonic"]
+            for record in self:
+                if record.program_mnemonic and record.program_mnemonic != new_mnemonic:
+                    old_group = ResGroups.search(
+                        [("name", "=", record.program_mnemonic)], limit=1
+                    )
+                    if old_group:
+                        old_group.unlink()
+                    if category and new_mnemonic and not ResGroups.search(
+                        [("name", "=", new_mnemonic)], limit=1
+                    ):
+                        ResGroups.create({
+                            "name": new_mnemonic,
+                            "category_id": category.id,
+                        })
+            return super(ProgramAccessDefinition, self).write(vals)
+        return super().write(vals)
+
+    def action_open_create_cycle_wizard(self):
+        _check_any_pbms_group(
+            self.env,
+            ENROLMENT_CYCLE_CREATOR_GROUPS,
+            _("You do not have permission to create enrolment cycles."),
+        )
+        return super().action_open_create_cycle_wizard()
+
+    def action_open_create_disbursement_cycle_wizard(self):
+        _check_any_pbms_group(
+            self.env,
+            DISBURSEMENT_CYCLE_CREATOR_GROUPS,
+            _("You do not have permission to create disbursement cycles."),
+        )
+        return super().action_open_create_disbursement_cycle_wizard()
+
     def copy(self, default=None):
         self.ensure_one()
         default = dict(default or {})
@@ -335,14 +459,18 @@ class G2PProgramDefinitionRefugee(models.Model):
         pending_domain = [("list_id", "in", lists.ids)] if lists else [("id", "=", False)]
         if stage_ids:
             pending_domain = ["|", ("current_stage_id", "in", stage_ids)] + pending_domain
-        self.env["g2p.workflow.pending.stage"].sudo().search(pending_domain).unlink()
+        self.env["g2p.workflow.pending.stage"].sudo().with_context(
+            _pbms_approval_transition=True, deleting_parent_program=True
+        ).search(pending_domain).unlink()
 
         history_domain = [("program_id", "in", prog_ids)]
         if lists:
             history_domain = ["|", ("list_id", "in", lists.ids)] + history_domain
         if stage_ids:
             history_domain = ["|", ("stage_id", "in", stage_ids)] + history_domain
-        self.env["g2p.workflow.stage.history"].sudo().search(history_domain).unlink()
+        self.env["g2p.workflow.stage.history"].sudo().with_context(
+            _pbms_approval_transition=True, deleting_parent_program=True
+        ).search(history_domain).unlink()
 
         # 2. Remove priority rules & list storage files
         prio_domain = [("program_id", "in", prog_ids)]
@@ -375,8 +503,20 @@ class G2PProgramDefinitionRefugee(models.Model):
             if link_model in self.env:
                 self.env[link_model].sudo().search([("program_id", "in", prog_ids)]).unlink()
 
+        if self.env.user.has_group("g2p_pbms.group_program_super_administration"):
+            return super(
+                G2PProgramDefinitionRefugee,
+                self.with_context(deleting_parent_program=True),
+            ).unlink()
+
+        ResGroups = self.env["res.groups"].sudo()
+        for record in self:
+            if record.program_mnemonic:
+                group = ResGroups.search([("name", "=", record.program_mnemonic)], limit=1)
+                if group:
+                    group.unlink()
         return super(
-            G2PProgramDefinitionRefugee,
+            ProgramAccessDefinition,
             self.with_context(deleting_parent_program=True),
         ).unlink()
 
@@ -602,6 +742,13 @@ class G2PBgtaskSummaryWizardRefugee(models.TransientModel):
     def action_retry_failed_tasks(self):
         """Reset failed background task flags so Celery re-runs them cleanly."""
         self.ensure_one()
+        _check_any_pbms_group(
+            self.env,
+            ENROLMENT_CYCLE_CREATOR_GROUPS + DISBURSEMENT_CYCLE_CREATOR_GROUPS + LIST_CREATOR_GROUPS,
+            _("You do not have permission to retry background tasks."),
+            action_name="action_retry_failed_tasks",
+            target_model=self._name,
+        )
         if not self.beneficiary_list_id:
             return False
         bl = self.env["g2p.beneficiary.list"].sudo().browse(self.beneficiary_list_id)
@@ -885,26 +1032,6 @@ class G2PBgtaskSummaryWizardRefugee(models.TransientModel):
             for idx, rule in enumerate(self.program_id.eligibility_rule_ids)
         ]
 
-    def _get_zero_entitlement_map(self):
-        """Map internal registrant_id -> (is_zero_entitlement, reason_note) when batch payloads exist."""
-        self.ensure_one()
-        disb_map = {}
-        if (
-            (self.list_stage or "").lower() != "disbursement"
-            or (self.computation_status or "").lower() != "complete"
-            or not self.disbursement_batch_line_ids
-        ):
-            return disb_map
-        for line in self.refugee_disbursement_line_ids:
-            key = (line.functional_id or "").strip()
-            if not key:
-                continue
-            disb_map[key] = (
-                line.status_code == "not_entitled",
-                line.reason_note or "",
-            )
-        return disb_map
-
     def _enrich_refugee_records(self, raw_records):
         """Attach eligibility validation & duplicate detection flags to registrant dicts."""
         self.ensure_one()
@@ -921,20 +1048,13 @@ class G2PBgtaskSummaryWizardRefugee(models.TransientModel):
 
         rules = self._get_eligibility_rules_payload()
         dup_map = detect_duplicate_beneficiaries(normalized_raw)
-        disb_map = self._get_zero_entitlement_map()
 
         enriched = []
         for idx, row in enumerate(normalized_raw):
             rec_key = str(row.get("internal_record_id") or row.get("functional_record_id") or idx)
-            func_id = str(row.get("functional_record_id") or "").strip()
-            zero_ent, disb_reason = disb_map.get(func_id, (False, ""))
-
-            elig = evaluate_beneficiary_eligibility(
-                row,
-                rules,
-                zero_entitlement=zero_ent,
-                error_reason=disb_reason if zero_ent and disb_reason else None,
-            )
+            # Evaluate programme eligibility rules & registry checks independently of
+            # disbursement allocation (0-entitlement belongs in Disbursement List, not Ineligible).
+            elig = evaluate_beneficiary_eligibility(row, rules)
             dup = dup_map.get(rec_key, {"is_duplicate": False, "duplicate_reason": ""})
             row["eligibility_status"] = elig["status"]
             row["is_eligible"] = elig["eligible"]
@@ -1105,12 +1225,119 @@ class G2PBgtaskSummaryWizardRefugee(models.TransientModel):
         }
 
 
+class G2PEnrollmentCycleRefugee(models.Model):
+    _inherit = "g2p.enrollment.cycle"
+
+    @api.model_create_multi
+    def create(self, vals_list):
+        _check_any_pbms_group(
+            self.env,
+            ENROLMENT_CYCLE_CREATOR_GROUPS,
+            _("You do not have permission to create enrolment cycles."),
+        )
+        return super().create(vals_list)
+
+    def action_open_create_wizard(self):
+        _check_any_pbms_group(
+            self.env,
+            ENROLMENT_CYCLE_CREATOR_GROUPS,
+            _("You do not have permission to create enrolment cycles."),
+        )
+        return super().action_open_create_wizard()
+
+    def action_create_new_list(self):
+        _check_any_pbms_group(
+            self.env,
+            ENROLMENT_CYCLE_CREATOR_GROUPS + LIST_CREATOR_GROUPS,
+            _("You do not have permission to create enrolment lists."),
+        )
+        return super().action_create_new_list()
+
+    def action_open_view(self):
+        res = super().action_open_view()
+        if (
+            isinstance(res, dict)
+            and res.get("res_model") == "g2p.bgtask.summary.wizard"
+            and res.get("res_id")
+            and not any(
+                self.env.user.has_group(g)
+                for g in (ENROLMENT_CYCLE_CREATOR_GROUPS + LIST_CREATOR_GROUPS)
+            )
+        ):
+            self.env["g2p.bgtask.summary.wizard"].sudo().browse(res["res_id"]).write(
+                {"can_create_list": False}
+            )
+        return res
+
+
+class G2PDisbursementCycleRefugee(models.Model):
+    _inherit = "g2p.disbursement.cycle"
+
+    @api.model
+    def create(self, vals):
+        _check_any_pbms_group(
+            self.env,
+            DISBURSEMENT_CYCLE_CREATOR_GROUPS,
+            _("You do not have permission to create disbursement cycles."),
+        )
+        return super().create(vals)
+
+    def action_open_create_wizard(self):
+        _check_any_pbms_group(
+            self.env,
+            DISBURSEMENT_CYCLE_CREATOR_GROUPS,
+            _("You do not have permission to create disbursement cycles."),
+        )
+        return super().action_open_create_wizard()
+
+    def action_create_new_list(self):
+        _check_any_pbms_group(
+            self.env,
+            DISBURSEMENT_CYCLE_CREATOR_GROUPS + LIST_CREATOR_GROUPS,
+            _("You do not have permission to create disbursement lists."),
+        )
+        return super().action_create_new_list()
+
+    def action_open_view(self):
+        res = super().action_open_view()
+        if (
+            isinstance(res, dict)
+            and res.get("res_model") == "g2p.bgtask.summary.wizard"
+            and res.get("res_id")
+            and not any(
+                self.env.user.has_group(g)
+                for g in (DISBURSEMENT_CYCLE_CREATOR_GROUPS + LIST_CREATOR_GROUPS)
+            )
+        ):
+            self.env["g2p.bgtask.summary.wizard"].sudo().browse(res["res_id"]).write(
+                {"can_create_list": False}
+            )
+        return res
+
+
+class G2PEnrollmentCycleCreateWizardRefugee(models.TransientModel):
+    _inherit = "g2p.enrollment.cycle.create.wizard"
+
+    def action_confirm(self):
+        _check_any_pbms_group(
+            self.env,
+            ENROLMENT_CYCLE_CREATOR_GROUPS,
+            _("You do not have permission to create enrolment cycles."),
+        )
+        return super().action_confirm()
+
+
 class G2PDisbursementCycleCreateWizardRefugee(models.TransientModel):
     _inherit = "g2p.disbursement.cycle.create.wizard"
 
     def action_confirm(self):
-        """Require at least one approved Enrolment Cycle before creating a Disbursement Cycle."""
+        """Require cycle creation permissions and at least one approved Enrolment Cycle."""
         self.ensure_one()
+        _check_any_pbms_group(
+            self.env,
+            DISBURSEMENT_CYCLE_CREATOR_GROUPS,
+            _("You do not have permission to create disbursement cycles."),
+        )
         approved_enrol = self.env["g2p.beneficiary.list"].sudo().search_count([
             ("program_id", "=", self.program_id.id),
             ("list_stage", "=", "enrollment"),

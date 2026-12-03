@@ -47,6 +47,15 @@ services:
       ODOO_PASSWORD: ${PBMS_ODOO_ADMIN_PASSWORD}
       ODOO_SERVER_WIDE_MODULES: web,queue_job
       ODOO_DATA_DIR: /var/lib/odoo
+      KEYCLOAK_ISSUER_URL: ${PBMS_KEYCLOAK_ISSUER_URL:-http://localhost:8280/realms/refugee}
+      KEYCLOAK_AUTH_URL: ${PBMS_KEYCLOAK_AUTH_URL:-http://localhost:8280/realms/refugee/protocol/openid-connect/auth}
+      KEYCLOAK_TOKEN_URL: ${PBMS_KEYCLOAK_TOKEN_URL:-http://localhost:8280/realms/refugee/protocol/openid-connect/token}
+      KEYCLOAK_USERINFO_URL: ${PBMS_KEYCLOAK_USERINFO_URL:-http://localhost:8280/realms/refugee/protocol/openid-connect/userinfo}
+      KEYCLOAK_JWKS_URL: ${PBMS_KEYCLOAK_JWKS_URL:-http://localhost:8280/realms/refugee/protocol/openid-connect/certs}
+      KEYCLOAK_CLIENT_ID: ${PBMS_KEYCLOAK_CLIENT_ID:-refugee-pbms-odoo}
+      KEYCLOAK_CLIENT_SECRET: ${PBMS_KEYCLOAK_CLIENT_SECRET:-}
+      KEYCLOAK_ALLOW_SIGNUP: "yes"
+      KEYCLOAK_SYNC_USER_GROUPS: "never"
     ports:
       - "${PBMS_ODOO_PORT:-8369}:8069"
     volumes:
@@ -54,6 +63,7 @@ services:
       - ./odoo-addons:/opt/odoo/extraaddons/refugee-addons:ro
     extra_hosts:
       - "host.docker.internal:host-gateway"
+      - "localhost:host-gateway"
     networks:
       - refugee_pbms_net
     depends_on:

@@ -33,12 +33,11 @@
                             </select>
                         </div>
                         <div class="col-md-2">
-                            <label class="form-label small fw-semibold mb-1">Eligibility / Duplicate View</label>
+                            <label class="form-label small fw-semibold mb-1">Eligibility View</label>
                             <select class="form-select form-select-sm" t-model="refugeeState.eligibilityFilter" t-on-change="searchRegistrants">
                                 <option value="all">All Beneficiaries</option>
                                 <option value="eligible">Eligible Only</option>
                                 <option value="ineligible">Rejected / Ineligible</option>
-                                <option value="duplicates">Possible Duplicates</option>
                             </select>
                         </div>
                         <div class="col-md-2 d-flex gap-1">
@@ -53,7 +52,6 @@
                             <span class="badge text-bg-secondary">Matching: <t t-esc="refugeeState.summary.total"/></span>
                             <span class="badge text-bg-success">Eligible: <t t-esc="refugeeState.summary.eligible"/></span>
                             <span class="badge text-bg-danger">Ineligible / Rejected: <t t-esc="refugeeState.summary.ineligible"/></span>
-                            <span class="badge text-bg-warning">Possible Duplicates: <t t-esc="refugeeState.summary.duplicates"/></span>
                             <span t-if="selectedRecordIds.length" class="badge text-bg-primary">
                                 Selected: <t t-esc="selectedRecordIds.length"/>
                             </span>
@@ -77,12 +75,11 @@
                     </div>
 
                     <div t-if="refugeeState.validationBanner"
-                         t-attf-class="alert #{refugeeState.validationBanner.ineligible_count > 0 || refugeeState.validationBanner.duplicate_count > 0 ? 'alert-warning' : 'alert-success'} mt-2 mb-0 py-2 px-3 small">
+                         t-attf-class="alert #{refugeeState.validationBanner.ineligible_count > 0 ? 'alert-warning' : 'alert-success'} mt-2 mb-0 py-2 px-3 small">
                         <strong>Eligibility Validation Summary:</strong>
                         Checked <t t-esc="refugeeState.validationBanner.checked_count"/> beneficiary record(s) —
                         <span class="text-success fw-semibold"><t t-esc="refugeeState.validationBanner.eligible_count"/> eligible</span>,
-                        <span class="text-danger fw-semibold"><t t-esc="refugeeState.validationBanner.ineligible_count"/> ineligible/rejected</span>,
-                        <span class="text-warning fw-semibold"><t t-esc="refugeeState.validationBanner.duplicate_count"/> possible duplicates</span>.
+                        <span class="text-danger fw-semibold"><t t-esc="refugeeState.validationBanner.ineligible_count"/> ineligible/rejected</span>.
                     </div>
                 </div>
             </t>
@@ -104,7 +101,6 @@
                 <th class="px-2 py-1">Nationality</th>
                 <th class="px-2 py-1">Legal Status</th>
                 <th class="px-2 py-1">Eligibility</th>
-                <th class="px-2 py-1">Duplicate Check</th>
                 <th class="px-2 py-1">Ineligibility / Rejection Reasons</th>
             </t>
         </xpath>
@@ -128,18 +124,9 @@
                     <span t-if="record.is_eligible !== false" class="badge text-bg-success">Eligible</span>
                     <span t-else="" class="badge text-bg-danger">Ineligible</span>
                 </td>
-                <td class="px-2 py-1">
-                    <span t-if="record.is_duplicate" class="badge text-bg-warning" t-att-title="record.duplicate_reason">
-                        Possible Duplicate
-                    </span>
-                    <span t-else="" class="text-muted small">Unique</span>
-                </td>
                 <td class="px-2 py-1 small">
                     <t t-if="record.ineligibility_reasons and record.ineligibility_reasons.length">
                         <span class="text-danger"><t t-esc="record.ineligibility_reasons.join('; ')"/></span>
-                    </t>
-                    <t t-elif="record.is_duplicate">
-                        <span class="text-warning"><t t-esc="record.duplicate_reason"/></span>
                     </t>
                     <t t-else=""><span class="text-muted">-</span></t>
                 </td>

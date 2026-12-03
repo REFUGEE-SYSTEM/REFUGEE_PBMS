@@ -22,6 +22,12 @@
         <field name="model">g2p.workflow.pending.stage</field>
         <field name="inherit_id" ref="g2p_pbms.view_g2p_approval_queue_form"/>
         <field name="arch" type="xml">
+            <xpath expr="//header/button[@name='action_approve']" position="attributes">
+                <attribute name="invisible">stage_status != 'PENDING' or not can_current_user_act</attribute>
+            </xpath>
+            <xpath expr="//header/button[@name='action_reject']" position="attributes">
+                <attribute name="invisible">stage_status != 'PENDING' or not can_current_user_act</attribute>
+            </xpath>
             <xpath expr="//sheet/div[1]" position="before">
                 <field name="can_current_user_act" invisible="1"/>
                 <div class="alert alert-warning d-flex align-items-center mb-3" role="alert"

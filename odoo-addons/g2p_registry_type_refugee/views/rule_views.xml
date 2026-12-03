@@ -59,7 +59,7 @@
         <field name="inherit_id" ref="g2p_registry_addon.view_g2p_eligibility_summary_wizard_form_inherit_beneficiaries"/>
         <field name="arch" type="xml">
             <xpath expr="//group[@name='beneficiary_search_household']" position="after">
-                <group name="beneficiary_search_refugees" invisible="target_registry != 'refugees'">
+                <group name="beneficiary_search_refugees" col="1" invisible="target_registry != 'refugees'">
                     <widget name="g2p_beneficiaries_widget" model="g2p.register.refugees" id="refugee_beneficiary_search_widget"/>
                 </group>
             </xpath>
@@ -105,11 +105,6 @@
                        decoration-success="eligibility_process_status == 'complete'"
                        decoration-danger="eligibility_process_status == 'failed'"
                        decoration-warning="eligibility_process_status in ('pending', 'processing')"/>
-                <field name="processing_scorecard_summary" string="Progress" widget="badge" readonly="1"
-                       invisible="eligibility_process_status == 'not_applicable'"
-                       decoration-success="eligibility_process_status == 'complete' and (list_stage != 'disbursement' or (computation_status == 'complete' and envelope_status == 'complete' and disbursement_batch_status == 'complete'))"
-                       decoration-danger="eligibility_process_status == 'failed' or computation_status == 'failed' or envelope_status == 'failed' or disbursement_batch_status == 'failed'"
-                       decoration-warning="eligibility_process_status in ('pending', 'processing') or computation_status in ('pending', 'processing') or envelope_status in ('pending', 'processing') or disbursement_batch_status in ('pending', 'processing')"/>
             </xpath>
 
             <xpath expr="//sheet/div[hasclass('row')]" position="after">

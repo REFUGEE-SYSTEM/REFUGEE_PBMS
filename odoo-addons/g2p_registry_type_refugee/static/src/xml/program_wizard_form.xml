@@ -2,7 +2,7 @@
 <templates xml:space="preserve">
     <t t-name="g2p_registry_type_refugee.ProgramStepNotebook" t-inherit="web.Notebook" t-inherit-mode="primary">
         <xpath expr="//div[hasclass('o_notebook_headers')]" position="before">
-            <t t-if="showWizardNav">
+            <t t-if="showWorkflowStepper">
                 <div class="g2p_wizard_stepper">
                     <div class="d-flex flex-wrap justify-content-between align-items-center mb-2">
                         <div class="fw-semibold small text-uppercase text-muted">
@@ -42,6 +42,17 @@
                     </div>
                 </div>
             </t>
+            <div t-if="showWizardNav and !showWorkflowStepper and navState.validationError"
+                 class="alert alert-danger mb-2 py-2 px-3 small d-flex justify-content-between align-items-start"
+                 role="alert">
+                <div>
+                    <i class="fa fa-exclamation-triangle me-2"/>
+                    <strong><t t-esc="navState.validationStepLabel"/>:</strong>
+                    <span class="ms-1"><t t-esc="navState.validationError"/></span>
+                </div>
+                <button type="button" class="btn-close btn-sm ms-2" aria-label="Close"
+                        t-on-click="clearValidationBanner"/>
+            </div>
         </xpath>
 
         <xpath expr="//div[hasclass('o_notebook_content')]" position="after">
@@ -87,6 +98,15 @@
     </t>
 
     <t t-name="g2p_registry_type_refugee.ApprovalsActionWizardNav" t-inherit="g2p_pbms.ApprovalsAction" t-inherit-mode="extension">
+        <xpath expr="//div[hasclass('g2p-tab-wrapper')]" position="attributes">
+            <attribute name="t-if">rbacState.authorized</attribute>
+        </xpath>
+        <xpath expr="//div[hasclass('g2p-tab-wrapper')]" position="before">
+            <div t-if="rbacState.checked and !rbacState.authorized" class="alert alert-danger m-4" role="alert">
+                <i class="fa fa-lock me-2"/>
+                <strong>Access Denied:</strong> You do not have permission to access the Approvals workspace.
+            </div>
+        </xpath>
         <xpath expr="//div[hasclass('g2p-tab-headers')]" position="before">
             <div class="g2p_approvals_summary_bar d-flex flex-wrap justify-content-between align-items-center gap-2">
                 <div class="d-flex flex-wrap align-items-center gap-2">

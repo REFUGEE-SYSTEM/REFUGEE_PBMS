@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <odoo noupdate="0">
   <!-- Allow approvers and programme viewers to read all programmes in Approvals and Cycle details
-       without bypassing write/create/unlink restrictions enforced for Program Super Administration. -->
+       without bypassing write/create/unlink restrictions enforced for Program Administration. -->
   <record id="rule_program_approver_read_all" model="ir.rule">
     <field name="name">Program Read Access for Approvers</field>
     <field name="model_id" ref="g2p_pbms.model_g2p_program_definition"/>
@@ -22,4 +22,76 @@
         (4, ref('g2p_pbms.group_program_viewer'))
     ]"/>
   </record>
+
+  <!-- Allow PBMS Staff / System Admin (Program Administration / Program Editor) to create, edit,
+       read, and delete all programmes without granting Program Super Administration (which implies approver roles). -->
+  <record id="rule_program_staff_admin_all" model="ir.rule">
+    <field name="name">Program Full Access for Staff Program Administration</field>
+    <field name="model_id" ref="g2p_pbms.model_g2p_program_definition"/>
+    <field name="domain_force">[(1, '=', 1)]</field>
+    <field name="perm_read" eval="1"/>
+    <field name="perm_write" eval="1"/>
+    <field name="perm_create" eval="1"/>
+    <field name="perm_unlink" eval="1"/>
+    <field name="groups" eval="[
+        (4, ref('g2p_pbms.group_program_administration')),
+        (4, ref('g2p_pbms.group_program_editor'))
+    ]"/>
+  </record>
+
+  <!-- Hide the Approvals tab from Program Super Administration / System Admins and keep it active
+       exclusively for authorized Enrolment and Disbursement Approver groups. -->
+  <record id="g2p_pbms.menu_g2p_approval_queue" model="ir.ui.menu">
+    <field name="groups_id" eval="[(6, 0, [
+        ref('g2p_pbms.group_enrolment_1'),
+        ref('g2p_pbms.group_enrolment_2'),
+        ref('g2p_pbms.group_disbursement_1'),
+        ref('g2p_pbms.group_disbursement_2'),
+        ref('g2p_pbms.group_enrolment_approval'),
+        ref('g2p_pbms.group_disbursement_approval')
+    ])]"/>
+  </record>
+
+  <!-- Restrict Approval Queue and Approval History backend actions to Approver groups only. -->
+  <record id="g2p_pbms.action_g2p_approval_queue_window" model="ir.actions.act_window">
+    <field name="groups_id" eval="[(6, 0, [
+        ref('g2p_pbms.group_enrolment_1'),
+        ref('g2p_pbms.group_enrolment_2'),
+        ref('g2p_pbms.group_disbursement_1'),
+        ref('g2p_pbms.group_disbursement_2'),
+        ref('g2p_pbms.group_enrolment_approval'),
+        ref('g2p_pbms.group_disbursement_approval'),
+        ref('g2p_pbms.group_enrolment_approver'),
+        ref('g2p_pbms.group_disbursement_approver')
+    ])]"/>
+  </record>
+
+  <record id="g2p_pbms.action_g2p_approval_queue_server" model="ir.actions.server">
+    <field name="groups_id" eval="[(6, 0, [
+        ref('g2p_pbms.group_enrolment_1'),
+        ref('g2p_pbms.group_enrolment_2'),
+        ref('g2p_pbms.group_disbursement_1'),
+        ref('g2p_pbms.group_disbursement_2'),
+        ref('g2p_pbms.group_enrolment_approval'),
+        ref('g2p_pbms.group_disbursement_approval'),
+        ref('g2p_pbms.group_enrolment_approver'),
+        ref('g2p_pbms.group_disbursement_approver')
+    ])]"/>
+  </record>
+
+  <record id="g2p_pbms.action_g2p_approval_history" model="ir.actions.act_window">
+    <field name="groups_id" eval="[(6, 0, [
+        ref('g2p_pbms.group_enrolment_1'),
+        ref('g2p_pbms.group_enrolment_2'),
+        ref('g2p_pbms.group_disbursement_1'),
+        ref('g2p_pbms.group_disbursement_2'),
+        ref('g2p_pbms.group_enrolment_approval'),
+        ref('g2p_pbms.group_disbursement_approval'),
+        ref('g2p_pbms.group_enrolment_approver'),
+        ref('g2p_pbms.group_disbursement_approver')
+    ])]"/>
+  </record>
+
+  <!-- Reconcile Keycloak signup default groups and Admin / Alex Carter RBAC roles on install/upgrade -->
+  <function model="res.users" name="reconcile_pbms_rbac_accounts"/>
 </odoo>

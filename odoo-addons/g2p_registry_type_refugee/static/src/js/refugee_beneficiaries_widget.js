@@ -141,9 +141,9 @@ patch(G2PBeneficiariesComponent.prototype, {
             );
             this.refugeeState.validationBanner = res;
             const notifType =
-                res && (res.ineligible_count > 0 || res.duplicate_count > 0) ? "warning" : "success";
+                res && res.ineligible_count > 0 ? "warning" : "success";
             this.notification.add(
-                `${_t("Validated")} ${res.checked_count}: ${res.eligible_count} ${_t("eligible")}, ${res.ineligible_count} ${_t("ineligible")}, ${res.duplicate_count} ${_t("duplicates")}`,
+                `${_t("Validated")} ${res.checked_count}: ${res.eligible_count} ${_t("eligible")}, ${res.ineligible_count} ${_t("ineligible")}`,
                 { type: notifType }
             );
         } finally {

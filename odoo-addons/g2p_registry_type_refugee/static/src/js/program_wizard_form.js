@@ -113,6 +113,13 @@ export class ProgramStepNotebook extends Notebook {
         return this.totalSteps > 1 && (!this.wizardNav || this.wizardNav.isActive());
     }
 
+    get showWorkflowStepper() {
+        return (
+            this.showWizardNav &&
+            Boolean(this.wizardNav && this.wizardNav.showWorkflowStepper && this.wizardNav.showWorkflowStepper())
+        );
+    }
+
     get isFirstStep() {
         return this.currentStepIndex <= 0;
     }
@@ -329,7 +336,7 @@ export class ProgramStepNotebook extends Notebook {
 
 ProgramStepNotebook.template = "g2p_registry_type_refugee.ProgramStepNotebook";
 
-export class ProgramWizardFormRenderer extends FormRenderer {}
+export class ProgramWizardFormRenderer extends FormRenderer { }
 ProgramWizardFormRenderer.components = {
     ...FormRenderer.components,
     Notebook: ProgramStepNotebook,
@@ -346,6 +353,7 @@ class BaseStepWizardFormController extends FormController {
         useSubEnv({
             programWizardNav: {
                 isActive: () => this.isWizardActive(),
+                showWorkflowStepper: () => this.showWorkflowStepper(),
                 isSubmitMode: () => this.isSubmitMode(),
                 canSaveDraft: () => this.canSaveDraft(),
                 getDraftSavedAt: () => this.getDraftSavedAt(),
@@ -364,6 +372,10 @@ class BaseStepWizardFormController extends FormController {
 
     isWizardActive() {
         return true;
+    }
+
+    showWorkflowStepper() {
+        return false;
     }
 
     isSubmitMode() {
@@ -535,7 +547,7 @@ class BaseStepWizardFormController extends FormController {
                     confirmClass: "btn-primary",
                     confirm: () => this.wizardMenu.selectMenu(nextStage),
                     cancelLabel: _t("Stay Here"),
-                    cancel: () => {},
+                    cancel: () => { },
                 });
             } else {
                 this.wizardDialog.add(AlertDialog, {
@@ -550,7 +562,7 @@ class BaseStepWizardFormController extends FormController {
     }
 }
 
-export class ProgramWizardFormController extends BaseStepWizardFormController {}
+export class ProgramWizardFormController extends BaseStepWizardFormController { }
 
 export class CycleSummaryWizardFormController extends BaseStepWizardFormController {
     setup() {
@@ -673,8 +685,18 @@ if (ApprovalsAction) {
             this.wizardDialog = useService("dialog");
             this.approvalStats = useState({ pending: 0, approved: 0, rejected: 0 });
             this.historyState = useState({ statusFilter: "all" });
+            this.rbacState = useState({ authorized: false, checked: false });
 
             onWillStart(async () => {
+                const [canEnrolApprove, canDisbApprove] = await Promise.all([
+                    this.user.hasGroup("g2p_pbms.group_enrolment_approver"),
+                    this.user.hasGroup("g2p_pbms.group_disbursement_approver"),
+                ]);
+                this.rbacState.authorized = Boolean(canEnrolApprove || canDisbApprove);
+                this.rbacState.checked = true;
+                if (!this.rbacState.authorized) {
+                    return;
+                }
                 try {
                     const stats = await this.rpc(
                         "/web/dataset/call_kw/g2p.workflow.pending.stage/get_approval_overview_stats",

@@ -126,6 +126,12 @@
                     </div>
                 </div>
             </xpath>
+            <xpath expr="//field[@name='enrollment_workflow_stage_ids']//field[@name='group_id']" position="attributes">
+                <attribute name="domain">[('id', 'in', [%(g2p_pbms.group_enrolment_approval)d, %(g2p_pbms.group_enrolment_1)d, %(g2p_pbms.group_enrolment_2)d])]</attribute>
+            </xpath>
+            <xpath expr="//field[@name='disbursement_workflow_stage_ids']//field[@name='group_id']" position="attributes">
+                <attribute name="domain">[('id', 'in', [%(g2p_pbms.group_disbursement_approval)d, %(g2p_pbms.group_disbursement_1)d, %(g2p_pbms.group_disbursement_2)d])]</attribute>
+            </xpath>
             <xpath expr="//notebook" position="inside">
                 <page string="Review &amp; Audit" name="program_review_audit">
                     <field name="summary_overview_html" nolabel="1" readonly="1"/>
@@ -206,6 +212,43 @@
             </xpath>
             <xpath expr="//field[@name='measurement_unit']" position="attributes">
                 <attribute name="class">text-start ps-3</attribute>
+            </xpath>
+        </field>
+    </record>
+
+    <!-- Role-based UI guards: hide cycle and list creation buttons from Approvers -->
+    <record id="view_g2p_programs_enrolment_cycles_tree_role_guard" model="ir.ui.view">
+        <field name="name">g2p.programs.enrolment.cycles.tree.role.guard</field>
+        <field name="model">g2p.program.definition</field>
+        <field name="inherit_id" ref="g2p_pbms.view_g2p_programs_enrolment_cycles_tree"/>
+        <field name="arch" type="xml">
+            <xpath expr="//button[@name='action_open_create_cycle_wizard']" position="attributes">
+                <attribute name="groups">g2p_pbms.group_enrolment_editor,g2p_pbms.group_enrolment_operation,g2p_pbms.group_program_administration,g2p_pbms.group_program_super_administration</attribute>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_g2p_programs_disbursement_cycles_tree_role_guard" model="ir.ui.view">
+        <field name="name">g2p.programs.disbursement.cycles.tree.role.guard</field>
+        <field name="model">g2p.program.definition</field>
+        <field name="inherit_id" ref="g2p_pbms.view_g2p_programs_disbursement_cycles_tree"/>
+        <field name="arch" type="xml">
+            <xpath expr="//button[@name='action_open_create_disbursement_cycle_wizard']" position="attributes">
+                <attribute name="groups">g2p_pbms.group_disbursement_editor,g2p_pbms.group_disbursement_operation,g2p_pbms.group_program_administration,g2p_pbms.group_program_super_administration</attribute>
+            </xpath>
+        </field>
+    </record>
+
+    <record id="view_g2p_eligibility_summary_wizard_form_role_guard" model="ir.ui.view">
+        <field name="name">g2p.bgtask.summary.wizard.form.role.guard</field>
+        <field name="model">g2p.bgtask.summary.wizard</field>
+        <field name="inherit_id" ref="g2p_pbms.view_g2p_eligibility_summary_wizard_form"/>
+        <field name="arch" type="xml">
+            <xpath expr="//header/button[@name='action_create_new_version'][1]" position="attributes">
+                <attribute name="groups">g2p_pbms.group_beneficiary_list_editor,g2p_pbms.group_enrolment_editor,g2p_pbms.group_enrolment_operation,g2p_pbms.group_program_administration,g2p_pbms.group_program_super_administration</attribute>
+            </xpath>
+            <xpath expr="//header/button[@name='action_create_new_version'][2]" position="attributes">
+                <attribute name="groups">g2p_pbms.group_beneficiary_list_editor,g2p_pbms.group_disbursement_editor,g2p_pbms.group_disbursement_operation,g2p_pbms.group_program_administration,g2p_pbms.group_program_super_administration</attribute>
             </xpath>
         </field>
     </record>
