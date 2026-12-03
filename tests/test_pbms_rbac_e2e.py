@@ -507,7 +507,9 @@ env.cr.commit()
         """Run comprehensive ORM tests inside Odoo container directly on real admin & alex.carter users."""
         container_script = """
 import uuid
+from odoo import api
 from odoo.exceptions import AccessError, UserError, ValidationError
+from odoo.modules.registry import Registry
 
 admin = env['res.users'].search([('login', '=', 'admin')], limit=1)
 admin_oidc = env['res.users'].search([('login', '=', 'admin@refugee.local')], limit=1)
@@ -675,24 +677,29 @@ except UserError:
     sod_blocked = True
 assert sod_blocked, "Self-approval must raise UserError!"
 
-# 9. Denied attempts must survive transaction rollback; audit rows are immutable
-audit_model = env['g2p.pbms.audit.log'].sudo()
-audit = audit_model.search([], limit=5)
-assert len(audit) >= 1, "Audit log should be readable by admin"
-denied_audit = audit_model.search([('outcome', '=', 'DENIED')], limit=10)
-assert len(denied_audit) >= 1, "Denied actions must be persisted in the audit log"
-write_blocked = False
-try:
-    audit[0].sudo().write({'reason': 'tamper'})
-except AccessError:
-    write_blocked = True
-assert write_blocked, "Audit log must reject writes"
-delete_blocked = False
-try:
-    audit[0].sudo().unlink()
-except AccessError:
-    delete_blocked = True
-assert delete_blocked, "Audit log must reject deletion"
+# 9. Denied attempts must survive transaction rollback; audit rows are immutable.
+# log_event(persist_on_rollback=True) writes through an independent cursor, so
+# read it through a fresh cursor rather than this transaction's REPEATABLE READ snapshot.
+with Registry(env.cr.dbname).cursor() as audit_cr:
+    audit_env = api.Environment(audit_cr, 1, {})
+    audit_model = audit_env['g2p.pbms.audit.log'].sudo()
+    audit = audit_model.search([], limit=5)
+    assert len(audit) >= 1, "Audit log should be readable by admin"
+    denied_audit = audit_model.search([('outcome', '=', 'DENIED')], limit=10)
+    assert len(denied_audit) >= 1, "Denied actions must be persisted in the audit log"
+    write_blocked = False
+    try:
+        audit[0].sudo().write({'reason': 'tamper'})
+    except AccessError:
+        write_blocked = True
+    assert write_blocked, "Audit log must reject writes"
+    delete_blocked = False
+    try:
+        audit[0].sudo().unlink()
+    except AccessError:
+        delete_blocked = True
+    assert delete_blocked, "Audit log must reject deletion"
+    audit_cr.rollback()
 
 env.cr.rollback()
 print("ALL_ORM_RBAC_ASSERTIONS_PASSED")
