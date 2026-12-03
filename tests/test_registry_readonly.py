@@ -43,7 +43,7 @@ class RegistryReadOnlyTests(unittest.TestCase):
     def test_read_only_user_can_select_registry_rows(self):
         result = self.psql("SELECT count(*) FROM public.g2p_register_refugees")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(int(result.stdout.strip()), 5)
+        self.assertEqual(int(result.stdout.strip()), 6)
 
     def test_read_only_user_cannot_insert_or_update(self):
         insert = self.psql(
