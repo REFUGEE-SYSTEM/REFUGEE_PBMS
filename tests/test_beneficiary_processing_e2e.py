@@ -263,7 +263,10 @@ class BeneficiaryProcessingE2ETests(unittest.TestCase):
         disb_wizard_values["cycle_name"] = f"CI Disbursement Before Approval {suffix}"
         disb_wizard_id = self.admin(disb_wizard_model, "create", [disb_wizard_values])
         with self.assertRaises(xmlrpc.client.Fault) as blocked:
-            self.admin(disb_wizard_model, "action_confirm", [[disb_wizard_id]])
+            self.models.execute_kw(
+                self.db, self.admin_uid, self.admin_password,
+                disb_wizard_model, "action_confirm", [[disb_wizard_id]], {},
+            )
         self.assertIn(
             "no enrolment cycle has completed final approval",
             blocked.exception.faultString.lower(),
@@ -272,9 +275,10 @@ class BeneficiaryProcessingE2ETests(unittest.TestCase):
         # The model-level create API must enforce the same boundary; callers
         # must not be able to bypass the wizard with a direct RPC create.
         with self.assertRaises(xmlrpc.client.Fault) as direct_blocked:
-            self.admin(
+            self.models.execute_kw(
+                self.db, self.admin_uid, self.admin_password,
                 "g2p.disbursement.cycle", "create",
-                [{"program_id": program_id, "cycle_number": int(suffix[4:], 16) + 1}],
+                [{"program_id": program_id, "cycle_number": int(suffix[4:], 16) + 1}], {},
             )
         self.assertIn(
             "no enrolment cycle has completed final approval",
