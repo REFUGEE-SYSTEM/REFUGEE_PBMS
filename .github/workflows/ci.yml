@@ -122,8 +122,12 @@ jobs:
             if [ "$username" = "admin" ]; then password="ci-admin-password"; else password="ci-alex-password"; fi
             docker exec refugee-registry-keycloak-1 /opt/keycloak/bin/kcadm.sh set-password \
               -r refugee --username "$username" --new-password "$password"
+            if [ "$username" = "admin" ]; then first_name="CI"; last_name="Administrator"; else first_name="Alex"; last_name="Carter"; fi
             docker exec refugee-registry-keycloak-1 /opt/keycloak/bin/kcadm.sh update "users/$user_id" \
-              -r refugee -s 'enabled=true' -s 'requiredActions=[]'
+              -r refugee -s 'enabled=true' -s 'emailVerified=true' -s 'requiredActions=[]' \
+              -s "firstName=$first_name" -s "lastName=$last_name"
+            docker exec refugee-registry-keycloak-1 /opt/keycloak/bin/kcadm.sh get "users/$user_id" -r refugee |
+              python3 -c 'import json,sys; u=json.load(sys.stdin); print("Keycloak CI user:", u.get("username"), "enabled=",u.get("enabled"), "emailVerified=",u.get("emailVerified"), "requiredActions=",u.get("requiredActions"), "firstName=",u.get("firstName"), "lastName=",u.get("lastName"))'
           done
           client_uuid="$(docker exec refugee-registry-keycloak-1 /opt/keycloak/bin/kcadm.sh get clients -r refugee -q clientId=portal-hub | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["id"])')"
           docker exec refugee-registry-keycloak-1 /opt/keycloak/bin/kcadm.sh update "clients/$client_uuid" \
