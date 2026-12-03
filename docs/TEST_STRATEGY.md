@@ -30,6 +30,7 @@
 - Refugee registry type selection and adapter factory dispatch.
 - Refugee record SQL mapping, search pagination and beneficiary summaries.
 - Programme configuration, benefit-code limits, eligibility and entitlement rules.
+- Eligibility-domain parser rejects malformed, incomplete and unsupported expressions (fail-closed).
 - Enrolment cycle/list processing and asynchronous worker status transitions.
 - Approval queue visibility, role/stage authorization, rejection reason validation and approval audit.
 - Separation of duties: list creator, cycle creator and previous-stage reviewer cannot approve.
