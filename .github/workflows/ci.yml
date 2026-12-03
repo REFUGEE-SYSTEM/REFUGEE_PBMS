@@ -120,8 +120,10 @@ jobs:
       - name: Build, install and start the complete PBMS stack
         run: ./scripts/up.sh
 
-      - name: Seed RWCNSP and RICAP programmes
-        run: ./scripts/seed-programs.sh
+      - name: Seed RWCNSP and RICAP programmes twice to verify idempotency
+        run: |
+          ./scripts/seed-programs.sh
+          ./scripts/seed-programs.sh
 
       - name: Prepare deterministic Odoo administrator and approver users
         run: python tests/prepare_ci_users.py
