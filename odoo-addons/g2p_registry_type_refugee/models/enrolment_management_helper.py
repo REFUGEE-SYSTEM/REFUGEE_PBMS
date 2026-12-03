@@ -63,12 +63,12 @@ def _compare_clause(record: Dict[str, Any], field_name: str, op: str, expected: 
             return a_cmp <= e_cmp
     except (TypeError, ValueError):
         return False
-    return True
+    return False
 
 
 def parse_domain(domain_input: Any) -> List[Any]:
-    """Parse an Odoo domain string or list safely."""
-    if not domain_input:
+    """Parse an Odoo domain string or list; malformed non-empty input is rejected."""
+    if domain_input is None or domain_input == "" or domain_input == [] or domain_input == ():
         return []
     if isinstance(domain_input, (list, tuple)):
         return list(domain_input)
@@ -78,10 +78,12 @@ def parse_domain(domain_input: Any) -> List[Any]:
             return []
         try:
             parsed = ast.literal_eval(raw)
-            return list(parsed) if isinstance(parsed, (list, tuple)) else []
-        except (ValueError, SyntaxError, TypeError):
-            return []
-    return []
+        except (ValueError, SyntaxError, TypeError) as exc:
+            raise ValueError("Invalid eligibility domain syntax") from exc
+        if isinstance(parsed, (list, tuple)):
+            return list(parsed)
+        raise ValueError("Eligibility domain must be a list or tuple")
+    raise ValueError("Eligibility domain must be a string, list or tuple")
 
 
 def evaluate_domain_expression(
@@ -89,29 +91,34 @@ def evaluate_domain_expression(
 ) -> Tuple[bool, List[str]]:
     """Evaluate a Polish-prefix Odoo domain against a record dict.
 
-    Returns (matched, failed_clause_descriptions).
+    Invalid or incomplete expressions fail closed. Returns
+    (matched, failed_clause_descriptions).
     """
-    tokens = parse_domain(domain_input)
+    try:
+        tokens = parse_domain(domain_input)
+    except ValueError as exc:
+        return False, [str(exc)]
     if not tokens:
         return True, []
 
     failed_clauses: List[str] = []
+    invalid_expression: List[str] = []
 
     def _eval_node(idx: int) -> Tuple[bool, int]:
         if idx >= len(tokens):
-            return True, idx
+            invalid_expression.append("Incomplete eligibility domain expression")
+            return False, idx
         tok = tokens[idx]
         if tok == "!":
+            if idx + 1 >= len(tokens):
+                invalid_expression.append("Incomplete NOT expression in eligibility domain")
+                return False, idx + 1
             sub_ok, next_idx = _eval_node(idx + 1)
             return (not sub_ok), next_idx
-        if tok == "|":
+        if tok in ("|", "&"):
             left_ok, mid_idx = _eval_node(idx + 1)
             right_ok, next_idx = _eval_node(mid_idx)
-            return (left_ok or right_ok), next_idx
-        if tok == "&":
-            left_ok, mid_idx = _eval_node(idx + 1)
-            right_ok, next_idx = _eval_node(mid_idx)
-            return (left_ok and right_ok), next_idx
+            return (left_ok or right_ok) if tok == "|" else (left_ok and right_ok), next_idx
         if isinstance(tok, (list, tuple)) and len(tok) == 3:
             field_name, op, expected = tok
             ok = _compare_clause(record, str(field_name), str(op), expected)
@@ -121,15 +128,18 @@ def evaluate_domain_expression(
                     f"{field_name} {op} {expected!r} (got {actual_disp!r})"
                 )
             return ok, idx + 1
-        return True, idx + 1
+        invalid_expression.append(f"Invalid eligibility domain token: {tok!r}")
+        return False, idx + 1
 
-    # Implicit top-level AND across remaining root expressions
+    # Implicit top-level AND across remaining root expressions.
     pos = 0
     overall = True
     while pos < len(tokens):
         sub_ok, pos = _eval_node(pos)
         if not sub_ok:
             overall = False
+    if invalid_expression:
+        return False, failed_clauses + invalid_expression
     if overall:
         return True, []
     return False, failed_clauses
