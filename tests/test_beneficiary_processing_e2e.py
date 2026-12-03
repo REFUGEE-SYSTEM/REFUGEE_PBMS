@@ -185,7 +185,7 @@ class BeneficiaryProcessingE2ETests(unittest.TestCase):
         # Open the same summary wizard used by the Odoo staff UI and exercise
         # its public RPC methods through the correct model.
         summary_action = self.admin(
-            "g2p.enrollment.cycle", "action_open_view", [[enrol_cycle_id]]
+            "g2p.beneficiary.list", "action_open_summary_wizard", [[enrol_list_id]]
         )
         self.assertEqual(summary_action.get("res_model"), "g2p.bgtask.summary.wizard")
         summary_wizard_id = summary_action.get("res_id")
