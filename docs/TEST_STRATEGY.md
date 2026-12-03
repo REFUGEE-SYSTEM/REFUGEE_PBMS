@@ -40,6 +40,7 @@
 - Disbursement cycle/list processing is restricted to the previously approved enrolment IDs, even when a new registry record becomes eligible after approval.
 - Entitlement calculation, summary helper generation and worker retry/error handling.
 - Cash and in-kind reporting, zero-entitlement rows, missing bank data and status labels.
+- Live disbursement-summary wizard field contracts for workflow/status scorecards, Bank Details, Disbursement List, refresh, and the safe beneficiary-line model (no bank-account fields).
 - API endpoint presence and request validation.
 - Registry read-only database boundary.
 
@@ -49,7 +50,7 @@ The standalone PBMS stack documents G2P Bridge/SPAR payout integration as out of
 
 ## Explicitly unverified integration areas
 
-- **Odoo browser UI automation**: CI validates XML/JavaScript syntax and the server-side RPCs behind staff workflows, but it does not yet automate a real browser session through Odoo menus, forms, tabs, search widgets and report downloads.
+- **Odoo browser UI automation**: CI validates XML/JavaScript syntax and the live summary-wizard RPC/field contracts behind staff workflows, but it does not yet automate a real browser session through Odoo menus, forms, tab clicks, search widgets and report downloads. The Bank Details and Disbursement List checks are currently server-side contract checks, not proof of rendered browser behavior.
 - **Full OIDC redirect/callback**: CI provisions a Keycloak realm and checks token claims and Odoo role mapping; the standalone PBMS stack still uses native Odoo login, so the complete browser OIDC callback is not claimed as covered.
 - **Bridge/SPAR payout and MT940 reconciliation**: intentionally outside this standalone PBMS stack; verify these through the separate Bridge/SPAR integration suite.
 - **Upgrade/migration path**: CI installs the addon into a fresh disposable database. Upgrade from a populated production-like database and rollback/recovery are not yet exercised.
