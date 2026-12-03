@@ -40,6 +40,24 @@ class TestEnrolmentManagementHelper(unittest.TestCase):
         self.assertFalse(bad)
         self.assertTrue(len(failed_bad) == 1)
 
+    def test_malformed_domains_and_unknown_operators_fail_closed(self):
+        record = {"gender": "Female"}
+        matched, reasons = evaluate_domain_expression(record, "[this is not a domain]")
+        self.assertFalse(matched)
+        self.assertTrue(any("Invalid eligibility domain syntax" in reason for reason in reasons))
+
+        matched, reasons = evaluate_domain_expression(record, [("gender", "unsupported_operator", "Female")])
+        self.assertFalse(matched)
+        self.assertTrue(reasons)
+
+        matched, reasons = evaluate_domain_expression(record, ["|", ("gender", "=", "Female")])
+        self.assertFalse(matched)
+        self.assertTrue(any("Incomplete" in reason for reason in reasons))
+
+        matched, reasons = evaluate_domain_expression(record, ["!"])
+        self.assertFalse(matched)
+        self.assertTrue(any("Incomplete" in reason for reason in reasons))
+
     def test_eligibility_and_rejection_reasons(self):
         rules = [{"name": "Active Refugee", "pbms_domain": '[("legal_status", "=", "Refugee")]'}]
         good = evaluate_beneficiary_eligibility(
