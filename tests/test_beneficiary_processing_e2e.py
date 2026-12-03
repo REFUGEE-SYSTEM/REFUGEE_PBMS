@@ -334,6 +334,68 @@ class BeneficiaryProcessingE2ETests(unittest.TestCase):
             f"details={detail_count}, positive={positive_count}",
         )
 
+        # Validate the real summary wizard contract for the disbursement cycle,
+        # including the Bank Details / Disbursement List data used by the UI.
+        disb_summary_action = self.admin(
+            "g2p.beneficiary.list", "action_open_summary_wizard", [[disb_list_id]]
+        )
+        self.assertEqual(disb_summary_action.get("res_model"), "g2p.bgtask.summary.wizard")
+        disb_wizard_id = disb_summary_action.get("res_id")
+        self.assertTrue(disb_wizard_id, "Disbursement list did not open its summary wizard")
+
+        summary_fields = self.admin(
+            "g2p.bgtask.summary.wizard", "fields_get", [],
+            {"attributes": ["string", "type"]},
+        )
+        required_summary_fields = {
+            "workflow_status_display", "resolution_status_display",
+            "computation_status_display", "envelope_status_display",
+            "batch_status_display", "as_of_display", "processing_scorecard_summary",
+            "processing_scorecard_html", "is_inkind_program", "bank_allocated_amount",
+            "bank_selected_summary", "bank_unselected_summary", "bank_sent_summary",
+            "bank_not_sent_summary", "bank_funds_available_status",
+            "bank_funds_blocked_display", "bank_reconciled_summary",
+            "bank_reversed_summary", "bank_notes", "disbursement_list_status_filter",
+            "disbursement_list_search", "disbursement_list_counts_summary",
+            "refugee_disbursement_line_ids",
+        }
+        self.assertTrue(
+            required_summary_fields.issubset(summary_fields),
+            f"Summary wizard is missing UI contract fields: {required_summary_fields - set(summary_fields)}",
+        )
+
+        snapshot = self.admin(
+            "g2p.bgtask.summary.wizard", "read", [[disb_wizard_id]],
+            {"fields": [
+                "workflow_status_display", "resolution_status_display",
+                "computation_status_display", "envelope_status_display",
+                "batch_status_display", "as_of_display", "processing_scorecard_summary",
+                "bank_selected_summary", "bank_not_sent_summary", "bank_notes",
+                "disbursement_list_counts_summary", "refugee_disbursement_line_ids",
+            ]},
+        )[0]
+        self.assertRegex(snapshot["as_of_display"], r"^\\d{2}:\\d{2}:\\d{2}$")
+        self.assertIsNotNone(snapshot["processing_scorecard_summary"])
+        self.assertIsNotNone(snapshot["disbursement_list_counts_summary"])
+
+        refreshed = self.admin(
+            "g2p.bgtask.summary.wizard", "action_refresh_snapshot", [[disb_wizard_id]]
+        )
+        self.assertTrue(refreshed, "Refresh action must return an XML-RPC-safe success result")
+
+        line_fields = self.admin(
+            "g2p.refugee.disbursement.list.line", "fields_get", [],
+            {"attributes": ["string", "type"]},
+        )
+        self.assertTrue({
+            "functional_id", "beneficiary_name", "entitlement_display",
+            "status_code", "status_display", "reason_note", "last_update_display",
+        }.issubset(line_fields))
+        self.assertFalse(
+            any("account" in name.lower() or "bank_account" in name.lower() for name in line_fields),
+            "Disbursement List must not expose beneficiary bank account details",
+        )
+
     def test_rwcns_and_ricap_real_eligibility_approval_entitlement_pipeline(self):
         self.process_program(
             "Refugee Women & Children Nutrition Support Program (RWCNSP)",
