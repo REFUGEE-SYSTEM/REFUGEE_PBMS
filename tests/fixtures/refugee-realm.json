@@ -3,6 +3,9 @@
   "enabled": true,
   "displayName": "PBMS CI Test Realm",
   "sslRequired": "none",
+  "verifyEmail": false,
+  "registrationAllowed": false,
+  "resetPasswordAllowed": false,
   "roles": {
     "realm": [
       {"name": "portal_pbms"},
@@ -18,7 +21,9 @@
       "name": "PBMS CI Test Client",
       "enabled": true,
       "protocol": "openid-connect",
-      "publicClient": true,
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "pbms-ci-client-secret",
       "directAccessGrantsEnabled": true,
       "standardFlowEnabled": true,
       "fullScopeAllowed": true,
@@ -29,8 +34,10 @@
     {
       "username": "admin",
       "enabled": true,
+      "email": "admin@refugee.local",
       "emailVerified": true,
-      "credentials": [{"type": "password", "value": "admin", "temporary": false}],
+      "requiredActions": [],
+      "credentials": [{"type": "password", "value": "ci-admin-password", "temporary": false}],
       "realmRoles": ["portal_pbms", "pbms_admin"]
     },
     {
@@ -38,7 +45,8 @@
       "enabled": true,
       "email": "alex.carter@refugee.local",
       "emailVerified": true,
-      "credentials": [{"type": "password", "value": "alex-password", "temporary": false}],
+      "requiredActions": [],
+      "credentials": [{"type": "password", "value": "ci-alex-password", "temporary": false}],
       "realmRoles": ["portal_pbms", "pbms_approver"]
     }
   ]
