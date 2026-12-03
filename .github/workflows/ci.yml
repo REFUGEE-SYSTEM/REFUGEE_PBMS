@@ -12,7 +12,7 @@ permissions:
 
 concurrency:
   # Keep push and PR validation independent; never cancel a running PBMS test.
-  group: refugee-pbms-ci-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}
+  group: refugee-pbms-ci-${{ github.run_id }}-${{ github.run_attempt }}
   cancel-in-progress: false
 
 jobs:
