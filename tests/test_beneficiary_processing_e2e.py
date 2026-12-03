@@ -2,6 +2,7 @@
 """Live PBMS eligibility -> approval -> entitlement pipeline against a disposable registry DB."""
 import json
 import os
+import requests
 import subprocess
 import time
 import unittest
@@ -34,6 +35,18 @@ class BeneficiaryProcessingE2ETests(unittest.TestCase):
         cls.approver_uid = cls.common.authenticate(
             cls.db, "alex.carter@refugee.local", cls.approver_password, {}
         )
+        cls.admin_http = requests.Session()
+        auth_response = cls.admin_http.post(
+            f"{cls.url}/web/session/authenticate",
+            json={
+                "jsonrpc": "2.0", "method": "call", "id": 1,
+                "params": {"db": cls.db, "login": "admin", "password": cls.admin_password},
+            },
+            timeout=30,
+        )
+        auth_response.raise_for_status()
+        if not auth_response.json().get("result", {}).get("uid"):
+            raise RuntimeError("Could not establish PBMS CI administrator JSON-RPC session")
         if not cls.admin_uid or not cls.approver_uid:
             raise RuntimeError("Could not authenticate PBMS CI administrator/approver users")
 
@@ -53,6 +66,25 @@ class BeneficiaryProcessingE2ETests(unittest.TestCase):
 
     def approver(self, model, method, args=None, kwargs=None):
         return self.rpc(self.approver_uid, self.approver_password, model, method, args, kwargs)
+
+    def admin_jsonrpc(self, model, method, args=None, kwargs=None):
+        """Call the same JSON-RPC transport used by the Odoo web client."""
+        response = self.admin_http.post(
+            f"{self.url}/web/dataset/call_kw",
+            json={
+                "jsonrpc": "2.0", "method": "call", "id": 2,
+                "params": {
+                    "model": model, "method": method,
+                    "args": args or [], "kwargs": kwargs or {},
+                },
+            },
+            timeout=60,
+        )
+        response.raise_for_status()
+        payload = response.json()
+        if payload.get("error"):
+            raise AssertionError(f"PBMS JSON-RPC call {model}.{method} failed: {payload['error']}")
+        return payload.get("result")
 
     def update_registry_row(self, field, value):
         allowed = {
@@ -191,7 +223,7 @@ class BeneficiaryProcessingE2ETests(unittest.TestCase):
         summary_wizard_id = summary_action.get("res_id")
         self.assertTrue(summary_wizard_id, "Enrolment cycle did not open its summary wizard")
 
-        page = self.admin(
+        page = self.admin_jsonrpc(
             "g2p.bgtask.summary.wizard", "search_enrolment_beneficiaries",
             [summary_wizard_id, {"page": 1, "page_size": 2, "eligibility_filter": "eligible"}],
         )
@@ -205,7 +237,7 @@ class BeneficiaryProcessingE2ETests(unittest.TestCase):
         )
         self.assertTrue(selected_id, "Eligible registry row is missing its stable identifier")
 
-        validation = self.admin(
+        validation = self.admin_jsonrpc(
             "g2p.bgtask.summary.wizard", "validate_selected_beneficiaries",
             [summary_wizard_id, [selected_id]],
         )
@@ -213,7 +245,7 @@ class BeneficiaryProcessingE2ETests(unittest.TestCase):
         self.assertEqual(validation["eligible_count"], 1)
         self.assertEqual(validation["ineligible_count"], 0)
 
-        export = self.admin(
+        export = self.admin_jsonrpc(
             "g2p.bgtask.summary.wizard", "export_enrolment_beneficiaries_csv",
             [summary_wizard_id, {"selected_ids": [selected_id]}],
         )
