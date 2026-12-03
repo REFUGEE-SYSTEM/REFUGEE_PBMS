@@ -1,9 +1,15 @@
 #!/usr/bin/env python3
 """Run inside the PBMS Celery containers to validate worker/beat registrations."""
+import importlib.util
 import unittest
 
 
+HAS_WORKER = importlib.util.find_spec("openg2p_bg_task_celery_workers") is not None
+HAS_BEAT = importlib.util.find_spec("openg2p_bg_task_celery_beat_producers") is not None
+
+
 class CeleryContractTests(unittest.TestCase):
+    @unittest.skipUnless(HAS_BEAT, "Beat producer package is not installed in this container")
     def test_beat_schedule_contains_all_processing_stages(self):
         from openg2p_bg_task_celery_beat_producers.app import celery_app
 
@@ -20,6 +26,7 @@ class CeleryContractTests(unittest.TestCase):
         for name in expected:
             self.assertGreater(schedule[name]["schedule"], 0, name)
 
+    @unittest.skipUnless(HAS_WORKER, "Worker package is not installed in this container")
     def test_worker_tasks_are_registered(self):
         from openg2p_bg_task_celery_workers.app import celery_app
 
@@ -33,7 +40,7 @@ class CeleryContractTests(unittest.TestCase):
             "disbursement_worker",
         }
         registered = set(celery_app.tasks.keys())
-        self.assertTrue(expected.issubset(registered), f"Missing worker tasks: {expected - registered}")
+        self.assertTrue(expected.issubset(registered), f"Missing worker tasks: {expected - set(registered)}")
 
 
 if __name__ == "__main__":
