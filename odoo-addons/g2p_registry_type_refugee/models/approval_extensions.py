@@ -258,10 +258,14 @@ class G2PBeneficiaryListApprovalRefugee(models.Model):
             rec._check_approval_permissions_and_sod(
                 pending=pending, action_name="action_approve_stage"
             )
-            res = super(
+            result = super(
                 G2PBeneficiaryListApprovalRefugee,
                 rec.with_context(_pbms_approval_transition=True),
             ).action_approve_stage(reason=reason)
+            # Odoo's XML-RPC endpoint cannot marshal None; preserve any action
+            # returned by the base method and otherwise return a truthy result.
+            if result is not None:
+                res = result
             _log_audit(
                 self.env,
                 "approval",
@@ -286,10 +290,13 @@ class G2PBeneficiaryListApprovalRefugee(models.Model):
             rec._check_approval_permissions_and_sod(
                 pending=pending, action_name="action_reject_stage"
             )
-            res = super(
+            result = super(
                 G2PBeneficiaryListApprovalRefugee,
                 rec.with_context(_pbms_approval_transition=True),
             ).action_reject_stage(reason=reason)
+            # Avoid returning None through Odoo XML-RPC while preserving actions.
+            if result is not None:
+                res = result
             _log_audit(
                 self.env,
                 "rejection",
