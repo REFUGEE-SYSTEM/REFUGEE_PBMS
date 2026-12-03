@@ -182,6 +182,22 @@ class BeneficiaryProcessingE2ETests(unittest.TestCase):
             f"Unexpected eligible count for {program_name}: {enrol_result}",
         )
 
+        # A Disbursement Cycle must not be created until an Enrolment Cycle is
+        # finally approved. Use the real wizard so this guards the UI/API path.
+        disb_wizard_model = "g2p.disbursement.cycle.create.wizard"
+        disb_wizard_fields = self.admin(disb_wizard_model, "fields_get", [], {"attributes": ["type"]})
+        disb_wizard_values = self.admin(
+            disb_wizard_model, "default_get", [list(disb_wizard_fields.keys())]
+        )
+        disb_wizard_values["program_id"] = program_id
+        disb_wizard_id = self.admin(disb_wizard_model, "create", [disb_wizard_values])
+        with self.assertRaises(xmlrpc.client.Fault) as blocked:
+            self.admin(disb_wizard_model, "action_confirm", [[disb_wizard_id]])
+        self.assertIn(
+            "no enrolment cycle has completed final approval",
+            blocked.exception.faultString.lower(),
+        )
+
         # Approval is performed through the real approver role and workflow, not by direct status writes.
         approval_result = self.approver(
             "g2p.beneficiary.list", "action_approve_stage", [[enrol_list_id]],
