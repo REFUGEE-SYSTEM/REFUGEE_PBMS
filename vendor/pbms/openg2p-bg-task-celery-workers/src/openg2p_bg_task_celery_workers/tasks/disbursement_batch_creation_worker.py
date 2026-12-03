@@ -135,7 +135,12 @@ def disbursement_batch_creation_worker(id: int):
             pbms_session.rollback()
             bg_task_session.rollback()
 
-            beneficiary_list.dbc_number_of_attempts += 1
+            if beneficiary_list is None:
+                _logger.error("Cannot update batch status: beneficiary list %s does not exist", id)
+                raise
+            beneficiary_list.dbc_number_of_attempts = (
+                beneficiary_list.dbc_number_of_attempts or 0
+            ) + 1
             beneficiary_list.disbursement_batch_creation_status = (
                 StatusEnum.pending.value
                 if beneficiary_list.dbc_number_of_attempts < _config.worker_max_attempts
