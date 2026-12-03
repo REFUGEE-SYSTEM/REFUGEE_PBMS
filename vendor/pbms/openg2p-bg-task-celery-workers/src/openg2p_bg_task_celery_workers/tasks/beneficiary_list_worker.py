@@ -24,6 +24,7 @@ from ..config import Settings
 from ..helpers import (
     construct_eligibility_query,
     construct_priority_query,
+    filter_eligibility_query,
 )
 
 _config = Settings.get_config()
@@ -188,17 +189,25 @@ def beneficiary_list_worker(id: int):
             pbms_session.rollback()
             bg_task_session.rollback()
 
-            beneficiary_list.eligibility_number_of_attempts += 1
+            if beneficiary_list is None:
+                _logger.error(
+                    "Cannot update eligibility status: beneficiary list id %s does not exist",
+                    id,
+                )
+                raise
+
+            beneficiary_list.eligibility_number_of_attempts = (
+                beneficiary_list.eligibility_number_of_attempts or 0
+            ) + 1
             beneficiary_list.eligibility_processed_date = datetime.now(timezone.utc)
             beneficiary_list.eligibility_process_status = (
                 StatusEnum.pending.value
-                if beneficiary_list.eligibility_number_of_attempts
-                < _config.worker_max_attempts
+                if beneficiary_list.eligibility_number_of_attempts < _config.worker_max_attempts
                 else StatusEnum.failed.value
             )
             beneficiary_list.eligibility_latest_error_code = str(e)
             pbms_session.commit()
-            raise e
+            raise
 
         _logger.info(
             "Completed processing eligibility request for beneficiary list id: %s" % id
@@ -219,8 +228,10 @@ def construct_enrollment_sql_query(pbms_session, beneficiary_list):
 
 
 def construct_disbursement_sql_query(pbms_session, bg_task_session, beneficiary_list):
-    # Get the beneficiary_list_id of the latest APPROVED FINAL ENROLMENT in the same program
-    latest_approved_final_enrollment_beneficiary_list_id = (
+    # A disbursement may only include registrants from the latest approved final
+    # enrolment list for this programme. Re-evaluating eligibility alone is not
+    # sufficient: registry attributes may have changed since enrolment approval.
+    approved_row = (
         pbms_session.query(G2PBeneficiaryList.beneficiary_list_id)
         .filter(
             G2PBeneficiaryList.program_id == beneficiary_list.program_id,
@@ -231,36 +242,42 @@ def construct_disbursement_sql_query(pbms_session, bg_task_session, beneficiary_
         .order_by(G2PBeneficiaryList.creation_date.desc())
         .first()
     )
-    if latest_approved_final_enrollment_beneficiary_list_id:
-        latest_approved_final_enrollment_beneficiary_list_id = (
-            latest_approved_final_enrollment_beneficiary_list_id[0]
+    if not approved_row:
+        raise ValueError(
+            f"No approved final enrolment list exists for programme {beneficiary_list.program_id}"
         )
+    approved_list_uuid = approved_row[0]
 
-    # Get the registrant_details field from beneficiary_list_details for the latest approved final enrollment
-    registrant_details_list = None
-    if latest_approved_final_enrollment_beneficiary_list_id:
-        registrant_details_list = (
-            bg_task_session.execute(
-                select(BeneficiaryListDetails.registrant_details).where(
-                    BeneficiaryListDetails.beneficiary_list_id
-                    == latest_approved_final_enrollment_beneficiary_list_id
-                )
+    registrant_details_list = (
+        bg_task_session.execute(
+            select(BeneficiaryListDetails.registrant_details).where(
+                BeneficiaryListDetails.beneficiary_list_id == approved_list_uuid
             )
-            .scalars()
-            .all()
         )
-
-    # Get approved registrant details for the latest approved final enrollment
+        .scalars()
+        .all()
+    )
     registrant_ids = []
     for registrant_details in registrant_details_list:
-        if registrant_details:
-            if isinstance(registrant_details, str):
+        if isinstance(registrant_details, str):
+            try:
                 registrant_details = json.loads(registrant_details)
-            registrant_ids = [
-                registrant["registrant_id"] for registrant in registrant_details
-            ]
+            except (TypeError, ValueError) as exc:
+                raise ValueError("Approved enrolment details contain invalid JSON") from exc
+        if not registrant_details:
+            continue
+        if not isinstance(registrant_details, list):
+            raise ValueError("Approved enrolment details must be a list")
+        registrant_ids.extend(
+            str(item.get("registrant_id"))
+            for item in registrant_details
+            if isinstance(item, dict) and item.get("registrant_id")
+        )
 
-    # Fetch priority rule SQL queries for the current disbursement cycle and construct the priority query using the list of registrant IDs
+    registrant_ids = list(dict.fromkeys(registrant_ids))
+    if not registrant_ids:
+        raise ValueError("Approved final enrolment list contains no registrants")
+
     sql_queries = (
         pbms_session.execute(
             select(G2PPriorityRuleDefinition.sql_query).where(
@@ -271,8 +288,8 @@ def construct_disbursement_sql_query(pbms_session, bg_task_session, beneficiary_
         .scalars()
         .all()
     )
-    return (
-        construct_priority_query(sql_queries, registrant_ids)
-        if sql_queries
-        else construct_enrollment_sql_query(pbms_session, beneficiary_list)
-    )
+    if sql_queries:
+        return construct_priority_query(sql_queries, registrant_ids)
+
+    eligibility_query = construct_enrollment_sql_query(pbms_session, beneficiary_list)
+    return filter_eligibility_query(eligibility_query, registrant_ids)
