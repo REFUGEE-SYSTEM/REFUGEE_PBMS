@@ -5,7 +5,7 @@
     "summary": "Adds Refugee Registry support to OpenG2P PBMS",
     "author": "OpenG2P",
     "license": "LGPL-3",
-    "depends": ["g2p_registry_type_addon", "g2p_pbms", "g2p_pbms_program_access", "g2p_registry_addon"],
+    "depends": ["auth_oauth", "g2p_registry_type_addon", "g2p_pbms", "g2p_pbms_program_access", "g2p_registry_addon"],
     "data": [
         "security/ir.model.access.csv",
         "security/program_access_rules.xml",
