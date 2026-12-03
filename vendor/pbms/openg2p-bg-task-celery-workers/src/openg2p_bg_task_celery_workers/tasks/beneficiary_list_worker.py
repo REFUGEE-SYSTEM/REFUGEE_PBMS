@@ -53,11 +53,18 @@ def beneficiary_list_worker(id: int):
                 .filter(G2PBeneficiaryList.id == id)
                 .first()
             )
+            if beneficiary_list is None:
+                raise LookupError(f"Beneficiary list id {id} does not exist")
+
             g2p_program_definition = (
                 pbms_session.query(G2PProgramDefinition)
                 .filter(G2PProgramDefinition.id == beneficiary_list.program_id)
                 .first()
             )
+            if g2p_program_definition is None:
+                raise LookupError(
+                    f"Programme {beneficiary_list.program_id} for beneficiary list {id} does not exist"
+                )
 
             constructed_query = None
 
@@ -79,6 +86,10 @@ def beneficiary_list_worker(id: int):
             else:
                 _logger.error(
                     f"Invalid list stage {beneficiary_list.list_stage} for beneficiary list id {id}"
+                )
+            if constructed_query is None:
+                raise ValueError(
+                    f"No valid eligibility query could be constructed for beneficiary list {id}"
                 )
             _logger.debug(
                 f"Constructed sql query for beneficiary list id {id} is: {constructed_query}"
