@@ -333,6 +333,24 @@ env.cr.commit()
                 "number_of_registrants": 2,
             },
         )
+        # A separate enrolment approver must finalize the list before the
+        # disbursement-cycle creator is allowed to create a disbursement cycle.
+        enrol_approver_rpc = RpcClient(
+            ODOO_URL, ODOO_DB, KEYCLOAK_ALEX_USERNAME, KEYCLOAK_ALEX_PASSWORD
+        )
+        enrol_approver_rpc.authenticate_http()
+        enrol_approver_rpc.jsonrpc(
+            "g2p.beneficiary.list",
+            "action_approve_stage",
+            [[enrol_bl_id]],
+            {"reason": "Final enrolment approval before disbursement cycle"},
+        )
+        enrol_state = self.admin_rpc.xmlrpc(
+            "g2p.beneficiary.list", "read", [enrol_bl_id],
+            fields=["list_workflow_status"],
+        )[0]
+        self.assertEqual(enrol_state["list_workflow_status"], "approved_final_enrolment")
+
         dc_id = self.admin_rpc.xmlrpc(
             "g2p.disbursement.cycle",
             "create",
@@ -555,6 +573,9 @@ ec = env['g2p.enrollment.cycle'].with_user(admin).create({'program_id': prog.id,
 enrol_bl = env['g2p.beneficiary.list'].with_user(admin).create({
     'mnemonic': f'E_{suffix}', 'enrollment_cycle_id': ec.id, 'list_stage': 'enrollment',
 })
+# Finalize enrolment through the authorized approver before disbursement creation.
+enrol_bl.with_user(alex).action_approve_stage(reason='Final enrolment approval before disbursement')
+assert enrol_bl.list_workflow_status == 'approved_final_enrolment'
 dc1 = env['g2p.disbursement.cycle'].with_user(admin).create({'program_id': prog.id, 'cycle_number': 1})
 disb_bl1 = env['g2p.beneficiary.list'].with_user(admin).create({
     'mnemonic': f'D1_{suffix}', 'disbursement_cycle_id': dc1.id, 'list_stage': 'disbursement',
@@ -597,11 +618,8 @@ env_line = env['g2p.api.disbursement.envelope.line'].with_user(alex).create({
 assert env_line.exists()
 env_line.unlink()
 
-# 6. Alex Carter approves BOTH enrolment list and disb_bl1, and rejects disb_bl2 (with mandatory reason check)
-enrol_bl.with_user(alex).action_approve_stage(reason='Enrolment approved by Alex')
-assert enrol_bl.workflow_approval_status == 'APPROVED'
-assert enrol_bl.list_workflow_status == 'approved_final_enrolment'
-
+# 6. Alex Carter approves disb_bl1 and rejects disb_bl2 (with mandatory reason check).
+# The enrolment list was finalized above, before any disbursement cycle was created.
 disb_bl1.with_user(alex).action_approve_stage(reason='Approved by Alex')
 assert disb_bl1.workflow_approval_status == 'APPROVED'
 assert disb_bl1.list_workflow_status == 'approved_for_disbursement'
