@@ -36,7 +36,7 @@
 - Approval queue visibility, role/stage authorization, rejection reason validation, XML-RPC-safe action responses and approval audit.
 - Separation of duties: list creator, cycle creator and previous-stage reviewer cannot approve.
 - Direct approval-history/list-status modification denial and immutable audit log.
-- Disbursement-cycle wizard rejects cycle creation before final enrolment approval.
+- Disbursement-cycle wizard and direct model/API creation both reject cycle creation before final enrolment approval.
 - Disbursement cycle/list processing is restricted to the previously approved enrolment IDs, even when a new registry record becomes eligible after approval.
 - Entitlement calculation, summary helper generation and worker retry/error handling.
 - Cash and in-kind reporting, zero-entitlement rows, missing bank data and status labels.
