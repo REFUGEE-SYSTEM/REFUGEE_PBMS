@@ -163,15 +163,22 @@ class ResUsersPbmsAccess(models.Model):
 
     @api.model
     def reconcile_pbms_rbac_accounts(self):
-        """Idempotently align OIDC signup defaults and Admin / Alex Carter RBAC groups."""
-        internal_group = self.env.ref("base.group_user", raise_if_not_found=False)
-        if internal_group:
-            oidc_providers = self.env["auth.oauth.provider"].sudo().search(
-                [("flow", "like", "oidc%")]
-            )
-            for prov in oidc_providers:
-                if prov.signup_default_groups.ids != [internal_group.id]:
-                    prov.write({"signup_default_groups": [(6, 0, [internal_group.id])]})
+        """Idempotently align optional OIDC signup defaults and known PBMS RBAC accounts.
+
+        Odoo 17's built-in auth_oauth provider does not define OIDC-specific fields.
+        OCA auth_oidc and other extensions may add them, so inspect the model before
+        querying or writing optional fields.
+        """
+        Provider = self.env["auth.oauth.provider"].sudo()
+        provider_fields = Provider._fields
+        if "flow" in provider_fields and "signup_default_groups" in provider_fields:
+            oidc_flows = ["id_token", "id_token_code", "oidc", "oidc_code"]
+            oidc_providers = Provider.search([("flow", "in", oidc_flows)])
+            internal_group = self.env.ref("base.group_user", raise_if_not_found=False)
+            if internal_group:
+                for prov in oidc_providers:
+                    if prov.signup_default_groups.ids != [internal_group.id]:
+                        prov.write({"signup_default_groups": [(6, 0, [internal_group.id])]})
 
         ResUsers = self.env["res.users"].sudo()
         for login in ("admin", "admin@refugee.local"):
@@ -197,29 +204,41 @@ class ResUsersPbmsAccess(models.Model):
 
     @api.model
     def _auth_oauth_signin(self, provider, validation, params):
-        oauth_provider = self.env["auth.oauth.provider"].browse(provider)
+        Provider = self.env["auth.oauth.provider"]
+        oauth_provider = Provider.browse(provider).exists()
+        provider_fields = Provider._fields
+        flow = oauth_provider.flow if oauth_provider and "flow" in provider_fields else "access_token"
+        is_oidc = flow in ("id_token", "id_token_code", "oidc", "oidc_code") or str(flow).startswith("oidc")
+
+        # OCA auth_oidc validates the ID token before calling this method and
+        # passes the decoded claims in validation. Core Odoo 17 auth_oauth also
+        # passes the UserInfo response here. Do not depend on non-standard
+        # combine_tokens()/flow fields that are absent from core Odoo 17.
+        claims = dict(validation or {})
+        if is_oidc:
+            combine_tokens = getattr(oauth_provider, "combine_tokens", None)
+            if callable(combine_tokens):
+                claims = combine_tokens(
+                    params.get("access_token"), params.get("id_token"), claims
+                ) or claims
+
+        has_role_claims = any(
+            key in claims for key in ("realm_access", "resource_access", "roles")
+        )
         pbms_role = None
-        if oauth_provider.flow and oauth_provider.flow.startswith("oidc"):
-            claims = (
-                oauth_provider.combine_tokens(
-                    params.get("access_token"),
-                    params.get("id_token"),
-                    dict(validation or {}),
-                )
-                or {}
-            )
+        if is_oidc or has_role_claims:
             realm_roles = (claims.get("realm_access") or {}).get("roles") or []
             client_roles = (
                 (claims.get("resource_access") or {})
-                .get(oauth_provider.client_id or "", {})
+                .get(oauth_provider.client_id or "" if oauth_provider else "", {})
                 .get("roles")
                 or []
             )
-            all_roles = set(realm_roles) | set(client_roles)
-            username = claims.get("preferred_username") or (validation or {}).get("user_id")
+            all_roles = set(realm_roles) | set(client_roles) | set(claims.get("roles") or [])
+            username = claims.get("preferred_username") or claims.get("user_id") or claims.get("sub")
             if PBMS_REQUIRED_ROLE not in all_roles:
                 _logger.warning(
-                    "PBMS OIDC login denied for user %s: missing role %s",
+                    "PBMS OAuth/OIDC login denied for user %s: missing role %s",
                     username,
                     PBMS_REQUIRED_ROLE,
                 )
@@ -229,7 +248,7 @@ class ResUsersPbmsAccess(models.Model):
                         "DENIED",
                         target_model="res.users",
                         action_name="_auth_oauth_signin",
-                        reason=f"OIDC login denied for {username}: missing role {PBMS_REQUIRED_ROLE}",
+                        reason=f"OAuth/OIDC login denied for {username}: missing role {PBMS_REQUIRED_ROLE}",
                         persist_on_rollback=True,
                     )
                 raise AccessDenied("You do not have permission to access PBMS.")
