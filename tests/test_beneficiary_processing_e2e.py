@@ -222,6 +222,7 @@ class BeneficiaryProcessingE2ETests(unittest.TestCase):
             disb_wizard_model, "default_get", [list(disb_wizard_fields.keys())]
         )
         disb_wizard_values["program_id"] = program_id
+        disb_wizard_values["cycle_name"] = f"CI Disbursement Before Approval {suffix}"
         disb_wizard_id = self.admin(disb_wizard_model, "create", [disb_wizard_values])
         with self.assertRaises(xmlrpc.client.Fault) as blocked:
             self.admin(disb_wizard_model, "action_confirm", [[disb_wizard_id]])
