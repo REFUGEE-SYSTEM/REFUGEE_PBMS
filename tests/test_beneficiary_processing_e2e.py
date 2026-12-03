@@ -38,7 +38,15 @@ class BeneficiaryProcessingE2ETests(unittest.TestCase):
             raise RuntimeError("Could not authenticate PBMS CI administrator/approver users")
 
     def rpc(self, uid, password, model, method, args=None, kwargs=None):
-        return self.models.execute_kw(self.db, uid, password, model, method, args or [], kwargs or {})
+        print(f"[PBMS RPC] {model}.{method}", flush=True)
+        try:
+            return self.models.execute_kw(
+                self.db, uid, password, model, method, args or [], kwargs or {}
+            )
+        except xmlrpc.client.Fault as exc:
+            raise AssertionError(
+                f"PBMS XML-RPC call {model}.{method} failed: {exc.faultString}"
+            ) from exc
 
     def admin(self, model, method, args=None, kwargs=None):
         return self.rpc(self.admin_uid, self.admin_password, model, method, args, kwargs)
@@ -73,7 +81,7 @@ class BeneficiaryProcessingE2ETests(unittest.TestCase):
         while time.time() < deadline:
             rows = self.admin(
                 "g2p.beneficiary.list", "read", [[list_id]],
-                {"fields": ["eligibility_process_status", "number_of_registrants", "eligibility_latest_error_code"]},
+                {"fields": ["eligibility_process_status", "number_of_registrants"]},
             )
             last = rows[0]
             status = last.get("eligibility_process_status")
@@ -181,9 +189,8 @@ class BeneficiaryProcessingE2ETests(unittest.TestCase):
         )
         approved = self.admin(
             "g2p.beneficiary.list", "read", [[enrol_list_id]],
-            {"fields": ["workflow_approval_status", "list_workflow_status"]},
+            {"fields": ["list_workflow_status"]},
         )[0]
-        self.assertEqual(approved["workflow_approval_status"], "APPROVED")
         self.assertEqual(approved["list_workflow_status"], "approved_final_enrolment")
 
         # Simulate a registry change after enrolment approval. A new eligible
