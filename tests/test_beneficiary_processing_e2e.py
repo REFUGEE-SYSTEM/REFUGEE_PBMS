@@ -183,9 +183,13 @@ class BeneficiaryProcessingE2ETests(unittest.TestCase):
         )
 
         # Approval is performed through the real approver role and workflow, not by direct status writes.
-        self.approver(
+        approval_result = self.approver(
             "g2p.beneficiary.list", "action_approve_stage", [[enrol_list_id]],
             {"reason": f"CI end-to-end approval {suffix}"},
+        )
+        self.assertTrue(
+            approval_result,
+            "Approval action must return an XML-RPC-safe result after completing the workflow",
         )
         approved = self.admin(
             "g2p.beneficiary.list", "read", [[enrol_list_id]],
