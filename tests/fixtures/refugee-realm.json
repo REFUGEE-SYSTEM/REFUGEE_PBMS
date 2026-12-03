@@ -1,0 +1,45 @@
+{
+  "realm": "refugee",
+  "enabled": true,
+  "displayName": "PBMS CI Test Realm",
+  "sslRequired": "none",
+  "roles": {
+    "realm": [
+      {"name": "portal_pbms"},
+      {"name": "pbms_admin"},
+      {"name": "pbms_staff"},
+      {"name": "pbms_approver"},
+      {"name": "pbms_disbursement_approver"}
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "portal-hub",
+      "name": "PBMS CI Test Client",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "directAccessGrantsEnabled": true,
+      "standardFlowEnabled": true,
+      "fullScopeAllowed": true,
+      "defaultClientScopes": ["web-origins", "profile", "roles", "email"]
+    }
+  ],
+  "users": [
+    {
+      "username": "admin",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [{"type": "password", "value": "admin", "temporary": false}],
+      "realmRoles": ["portal_pbms", "pbms_admin"]
+    },
+    {
+      "username": "alex.carter",
+      "enabled": true,
+      "email": "alex.carter@refugee.local",
+      "emailVerified": true,
+      "credentials": [{"type": "password", "value": "alex-password", "temporary": false}],
+      "realmRoles": ["portal_pbms", "pbms_approver"]
+    }
+  ]
+}
