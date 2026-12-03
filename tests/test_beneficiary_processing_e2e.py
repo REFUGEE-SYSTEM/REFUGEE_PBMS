@@ -1,0 +1,205 @@
+#!/usr/bin/env python3
+"""Live PBMS eligibility -> approval -> entitlement pipeline against a disposable registry DB."""
+import json
+import os
+import subprocess
+import time
+import unittest
+import uuid
+import xmlrpc.client
+from pathlib import Path
+
+
+def read_env():
+    values = {}
+    for line in Path(".env").read_text().splitlines():
+        line = line.strip()
+        if line and not line.startswith("#") and "=" in line:
+            key, value = line.split("=", 1)
+            values[key] = value
+    return values
+
+
+class BeneficiaryProcessingE2ETests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        env = read_env()
+        cls.url = os.getenv("PBMS_ODOO_URL", f"http://127.0.0.1:{env.get('PBMS_ODOO_PORT', '8369')}")
+        cls.db = env.get("PBMS_ODOO_DB", "pbmsdb")
+        cls.admin_password = env["PBMS_ODOO_ADMIN_PASSWORD"]
+        cls.approver_password = os.getenv("PBMS_CI_ALEX_PASSWORD", "ci-alex-password")
+        cls.common = xmlrpc.client.ServerProxy(f"{cls.url}/xmlrpc/2/common")
+        cls.models = xmlrpc.client.ServerProxy(f"{cls.url}/xmlrpc/2/object")
+        cls.admin_uid = cls.common.authenticate(cls.db, "admin", cls.admin_password, {})
+        cls.approver_uid = cls.common.authenticate(
+            cls.db, "alex.carter@refugee.local", cls.approver_password, {}
+        )
+        if not cls.admin_uid or not cls.approver_uid:
+            raise RuntimeError("Could not authenticate PBMS CI administrator/approver users")
+
+    def rpc(self, uid, password, model, method, args=None, kwargs=None):
+        return self.models.execute_kw(self.db, uid, password, model, method, args or [], kwargs or {})
+
+    def admin(self, model, method, args=None, kwargs=None):
+        return self.rpc(self.admin_uid, self.admin_password, model, method, args, kwargs)
+
+    def approver(self, model, method, args=None, kwargs=None):
+        return self.rpc(self.approver_uid, self.approver_password, model, method, args, kwargs)
+
+    def wait_for_eligibility(self, list_id, timeout=240):
+        deadline = time.time() + timeout
+        last = None
+        while time.time() < deadline:
+            rows = self.admin(
+                "g2p.beneficiary.list", "read", [[list_id]],
+                {"fields": ["eligibility_process_status", "number_of_registrants", "eligibility_latest_error_code"]},
+            )
+            last = rows[0]
+            status = last.get("eligibility_process_status")
+            if status == "complete":
+                return last
+            if status == "failed":
+                self.fail(f"Eligibility worker failed for list {list_id}: {last}")
+            time.sleep(5)
+        self.fail(f"Eligibility worker did not complete in {timeout}s; last state: {last}")
+
+    def wait_for_entitlements(self, beneficiary_list_uuid, timeout=240):
+        env = read_env()
+        db_user = env.get("PBMS_DB_USER", "pbmsuser")
+        bg_db = env.get("PBMS_BGTASK_DB", "bgtaskdb")
+        sql = (
+            "SELECT count(*) || '|' || count(*) FILTER (WHERE entitlement_process_status='complete') "
+            "FROM beneficiary_list_details "
+            f"WHERE beneficiary_list_id = '{beneficiary_list_uuid}'"
+        )
+        deadline = time.time() + timeout
+        last = "0|0"
+        while time.time() < deadline:
+            result = subprocess.run(
+                ["docker", "compose", "exec", "-T", "postgres", "psql", "-U", db_user,
+                 "-d", bg_db, "-tAc", sql],
+                capture_output=True, text=True,
+            )
+            if result.returncode != 0:
+                self.fail(f"Could not query PBMS background-task DB: {result.stderr}")
+            last = result.stdout.strip()
+            total, complete = [int(x) for x in last.split("|")]
+            if total > 0 and complete == total:
+                positive_sql = (
+                    "SELECT count(*) FROM beneficiary_list_details d, "
+                    "LATERAL jsonb_array_elements(d.registrant_details::jsonb) item, "
+                    "LATERAL jsonb_each_text(COALESCE(item->'entitlement', '{}'::jsonb)) e "
+                    f"WHERE d.beneficiary_list_id = '{beneficiary_list_uuid}' "
+                    "AND e.value ~ '^-?[0-9]+([.][0-9]+)?$' AND e.value::numeric > 0"
+                )
+                positive = subprocess.run(
+                    ["docker", "compose", "exec", "-T", "postgres", "psql", "-U", db_user,
+                     "-d", bg_db, "-tAc", positive_sql],
+                    capture_output=True, text=True,
+                )
+                if positive.returncode != 0:
+                    self.fail(f"Could not inspect calculated entitlements: {positive.stderr}")
+                return total, int(positive.stdout.strip())
+            time.sleep(5)
+        self.fail(f"Entitlement tasks did not complete in {timeout}s; background DB state={last}")
+
+    def process_program(self, program_name, expected_eligible, expected_positive_entitlements):
+        program_rows = self.admin(
+            "g2p.program.definition", "search_read",
+            [[("program_mnemonic", "=", program_name)]],
+            {"fields": ["id", "program_mnemonic"], "limit": 1},
+        )
+        self.assertEqual(len(program_rows), 1, f"Seeded programme not found: {program_name}")
+        program_id = program_rows[0]["id"]
+        suffix = uuid.uuid4().hex[:8].upper()
+        group_rows = self.admin(
+            "ir.model.data", "search_read",
+            [[("module", "=", "g2p_pbms"), ("name", "=", "group_enrolment_approval")]],
+            {"fields": ["res_id"], "limit": 1},
+        )
+        self.assertTrue(group_rows, "Enrolment approval group is missing")
+        enrol_group_id = group_rows[0]["res_id"]
+        disb_group_rows = self.admin(
+            "ir.model.data", "search_read",
+            [[("module", "=", "g2p_pbms"), ("name", "=", "group_disbursement_approval")]],
+            {"fields": ["res_id"], "limit": 1},
+        )
+        self.assertTrue(disb_group_rows, "Disbursement approval group is missing")
+        disb_group_id = disb_group_rows[0]["res_id"]
+
+        for cycle_type, stage_name, group_id in (
+            ("ENROLMENT", "CI Enrolment Approval", enrol_group_id),
+            ("DISBURSEMENT", "CI Disbursement Approval", disb_group_id),
+        ):
+            self.admin(
+                "g2p.workflow.stage.definition", "create",
+                [{"program_id": program_id, "cycle_type": cycle_type, "stage_number": 1,
+                  "stage_name": f"{stage_name} {suffix}", "group_id": group_id}],
+            )
+
+        enrol_cycle_id = self.admin(
+            "g2p.enrollment.cycle", "create",
+            [{"program_id": program_id, "cycle_name": f"CI Enrolment {suffix}",
+              "cycle_number": int(suffix[:4], 16)}],
+        )
+        enrol_list_id = self.admin(
+            "g2p.beneficiary.list", "create",
+            [{"mnemonic": f"CI_ENROL_{suffix}", "enrollment_cycle_id": enrol_cycle_id,
+              "list_stage": "enrollment", "eligibility_process_status": "pending"}],
+        )
+        enrol_result = self.wait_for_eligibility(enrol_list_id)
+        self.assertEqual(
+            enrol_result["number_of_registrants"], expected_eligible,
+            f"Unexpected eligible count for {program_name}: {enrol_result}",
+        )
+
+        # Approval is performed through the real approver role and workflow, not by direct status writes.
+        self.approver(
+            "g2p.beneficiary.list", "action_approve_stage", [[enrol_list_id]],
+            {"reason": f"CI end-to-end approval {suffix}"},
+        )
+        approved = self.admin(
+            "g2p.beneficiary.list", "read", [[enrol_list_id]],
+            {"fields": ["workflow_approval_status", "list_workflow_status"]},
+        )[0]
+        self.assertEqual(approved["workflow_approval_status"], "APPROVED")
+        self.assertEqual(approved["list_workflow_status"], "approved_final_enrolment")
+
+        disb_cycle_id = self.admin(
+            "g2p.disbursement.cycle", "create",
+            [{"program_id": program_id, "cycle_number": int(suffix[4:], 16) + 1}],
+        )
+        disb_list_id = self.admin(
+            "g2p.beneficiary.list", "create",
+            [{"mnemonic": f"CI_DISB_{suffix}", "disbursement_cycle_id": disb_cycle_id,
+              "list_stage": "disbursement", "eligibility_process_status": "pending",
+              "entitlement_process_status": "pending"}],
+        )
+        disb_result = self.wait_for_eligibility(disb_list_id)
+        self.assertGreater(disb_result["number_of_registrants"], 0)
+        disb_uuid = self.admin(
+            "g2p.beneficiary.list", "read", [[disb_list_id]], {"fields": ["beneficiary_list_id"]}
+        )[0]["beneficiary_list_id"]
+        detail_count, positive_count = self.wait_for_entitlements(disb_uuid)
+        self.assertGreater(detail_count, 0)
+        self.assertEqual(
+            positive_count, expected_positive_entitlements,
+            f"Unexpected positive entitlement count for {program_name}: "
+            f"details={detail_count}, positive={positive_count}",
+        )
+
+    def test_rwcns_and_ricap_real_eligibility_approval_entitlement_pipeline(self):
+        self.process_program(
+            "Refugee Women & Children Nutrition Support Program (RWCNSP)",
+            expected_eligible=4,
+            expected_positive_entitlements=3,
+        )
+        self.process_program(
+            "Refugee Individual Cash Assistance Program",
+            expected_eligible=4,
+            expected_positive_entitlements=3,
+        )
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
