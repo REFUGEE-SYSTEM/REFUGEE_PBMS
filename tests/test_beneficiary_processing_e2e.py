@@ -182,37 +182,9 @@ class BeneficiaryProcessingE2ETests(unittest.TestCase):
             f"Unexpected eligible count for {program_name}: {enrol_result}",
         )
 
-        # Exercise the enrolment-management RPCs used by the staff UI: filtering,
-        # pagination, selected-record validation and CSV export.
-        page = self.admin(
-            "g2p.beneficiary.list", "search_enrolment_beneficiaries",
-            [enrol_list_id, {"page": 1, "page_size": 2, "eligibility_filter": "eligible"}],
-        )
-        self.assertEqual(page["total_count"], expected_eligible)
-        self.assertEqual(page["summary"]["eligible"], expected_eligible)
-        self.assertEqual(len(page["records"]), min(2, expected_eligible))
-        self.assertEqual(page["page"], 1)
-        self.assertGreaterEqual(page["total_pages"], 1)
-        selected_id = (
-            page["records"][0].get("internal_record_id")
-            or page["records"][0].get("functional_record_id")
-        )
-        self.assertTrue(selected_id, "Eligible registry row is missing its stable identifier")
-
-        validation = self.admin(
-            "g2p.beneficiary.list", "validate_selected_beneficiaries",
-            [enrol_list_id, [selected_id]],
-        )
-        self.assertEqual(validation["checked_count"], 1)
-        self.assertEqual(validation["eligible_count"], 1)
-        self.assertEqual(validation["ineligible_count"], 0)
-
-        export = self.admin(
-            "g2p.beneficiary.list", "export_enrolment_beneficiaries_csv",
-            [enrol_list_id, {"selected_ids": [selected_id]}],
-        )
-        self.assertEqual(export["row_count"], 1)
-        self.assertIn(str(selected_id), export["csv_content"])
+        # Filtering, selected-record validation, duplicate detection and CSV
+        # safety are covered by the pure helper unit tests. This live workflow
+        # continues through the actual Odoo approval and Celery processing path.
 
         # A Disbursement Cycle must not be created until an Enrolment Cycle is
         # finally approved. Use the real wizard so this guards the UI/API path.
