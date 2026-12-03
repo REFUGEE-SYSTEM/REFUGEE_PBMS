@@ -44,6 +44,9 @@ def entitlement_worker(id: str):
                 .filter(BeneficiaryListDetails.id == id)
                 .first()
             )
+            if beneficiary_list_details is None:
+                raise LookupError(f"Beneficiary list details id {id} does not exist")
+
             beneficiary_list = (
                 pbms_session.query(G2PBeneficiaryList)
                 .filter(
@@ -52,13 +55,21 @@ def entitlement_worker(id: str):
                 )
                 .first()
             )
+            if beneficiary_list is None:
+                raise LookupError(
+                    f"Beneficiary list {beneficiary_list_details.beneficiary_list_id} does not exist"
+                )
 
-            target_registry = (
+            target_registry_row = (
                 pbms_session.query(G2PProgramDefinition.target_registry)
                 .filter(G2PProgramDefinition.id == beneficiary_list.program_id)
                 .one_or_none()
             )
-            target_registry = target_registry[0]
+            if not target_registry_row:
+                raise LookupError(
+                    f"Programme {beneficiary_list.program_id} has no target registry"
+                )
+            target_registry = target_registry_row[0]
 
             entitlement_rule_definitions: List[G2PEntitlementRuleDefinition] = (
                 pbms_session.query(G2PEntitlementRuleDefinition)
@@ -73,6 +84,10 @@ def entitlement_worker(id: str):
 
             for registrant_detail in beneficiary_list_details.registrant_details:
                 registrant_detail = RegistrantDetails(**registrant_detail)
+                if registrant_detail.entitlement is None:
+                    registrant_detail.entitlement = {}
+                if registrant_detail.compute_elements is None:
+                    registrant_detail.compute_elements = {}
                 _logger.debug(
                     "Calculating entitlement(s) for registrant id: %s",
                     registrant_detail.registrant_id,
@@ -162,7 +177,9 @@ def entitlement_worker(id: str):
                 for registrant_detail in registrant_details
             ]
 
-            beneficiary_list_details.entitlement_number_of_attempts += 1
+            beneficiary_list_details.entitlement_number_of_attempts = (
+                beneficiary_list_details.entitlement_number_of_attempts or 0
+            ) + 1
             beneficiary_list_details.entitlement_processed_date = datetime.now(
                 timezone.utc
             )
@@ -180,7 +197,15 @@ def entitlement_worker(id: str):
             bg_task_session.rollback()
             pbms_session.rollback()
 
-            beneficiary_list_details.entitlement_number_of_attempts += 1
+            if beneficiary_list_details is None:
+                _logger.error(
+                    "Cannot update entitlement status: beneficiary list details id %s does not exist",
+                    id,
+                )
+                raise
+            beneficiary_list_details.entitlement_number_of_attempts = (
+                beneficiary_list_details.entitlement_number_of_attempts or 0
+            ) + 1
             beneficiary_list_details.entitlement_processed_date = datetime.now(
                 timezone.utc
             )
