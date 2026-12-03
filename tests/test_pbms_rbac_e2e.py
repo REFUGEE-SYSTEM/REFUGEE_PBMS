@@ -32,7 +32,10 @@ KEYCLOAK_TOKEN_URL = os.getenv(
     "PBMS_KEYCLOAK_TOKEN_URL",
     "http://127.0.0.1:8280/realms/refugee/protocol/openid-connect/token",
 )
-KEYCLOAK_CLIENT_ID = "portal-hub"
+KEYCLOAK_CLIENT_ID = os.getenv("PBMS_KEYCLOAK_CLIENT_ID", "portal-hub")
+KEYCLOAK_ADMIN_PASSWORD = os.getenv("PBMS_KEYCLOAK_TEST_ADMIN_PASSWORD", "admin")
+KEYCLOAK_ALEX_USERNAME = os.getenv("PBMS_KEYCLOAK_TEST_ALEX_USERNAME", "alex.carter")
+KEYCLOAK_ALEX_PASSWORD = os.getenv("PBMS_KEYCLOAK_TEST_ALEX_PASSWORD", "alex-password")
 ODOO_CONTAINER = os.getenv("PBMS_ODOO_CONTAINER", "refugee-pbms-pbms-odoo-1")
 
 
@@ -227,34 +230,17 @@ env.cr.commit()
         return _decode_jwt_payload(token_data["access_token"])
 
     def test_01_keycloak_oidc_claims(self):
-        admin_claims = self._keycloak_token_claims("admin", "admin")
+        admin_claims = self._keycloak_token_claims("admin", KEYCLOAK_ADMIN_PASSWORD)
         admin_roles = set((admin_claims.get("realm_access") or {}).get("roles") or [])
         self.assertIn("portal_pbms", admin_roles)
         self.assertIn("pbms_admin", admin_roles)
         self.assertNotIn("pbms_approver", admin_roles)
         self.assertNotIn("pbms_disbursement_approver", admin_roles)
 
-        proc = subprocess.run(
-            [
-                "docker",
-                "exec",
-                "refugee-registry-keycloak-1",
-                "/opt/keycloak/bin/kcadm.sh",
-                "get-roles",
-                "-r",
-                "refugee",
-                "--uusername",
-                "alex.carter",
-                "--fields",
-                "name",
-            ],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            timeout=30,
-            check=True,
+        alex_claims = self._keycloak_token_claims(
+            KEYCLOAK_ALEX_USERNAME, KEYCLOAK_ALEX_PASSWORD
         )
-        alex_roles = {item["name"] for item in json.loads(proc.stdout)}
+        alex_roles = set((alex_claims.get("realm_access") or {}).get("roles") or [])
         self.assertIn("portal_pbms", alex_roles)
         self.assertIn("pbms_approver", alex_roles)
         self.assertNotIn("pbms_admin", alex_roles)
