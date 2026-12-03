@@ -91,6 +91,9 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Install Python HTTP client for JSON-RPC UI tests
+        run: python -m pip install requests
+
       - name: Generate disposable PBMS environment
         run: ./scripts/init-env.sh
 
