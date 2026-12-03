@@ -93,7 +93,9 @@ class ResUsersPbmsAccess(models.Model):
 
     @api.model
     def _resolve_pbms_role_from_claims(self, all_roles, username=None):
-        """Return PBMS RBAC role key based on Keycloak OIDC role claims."""
+        """Return a PBMS RBAC role only for identities explicitly scoped to PBMS."""
+        if PBMS_REQUIRED_ROLE not in all_roles:
+            return None
         if PBMS_ADMIN_ROLE in all_roles:
             return "admin"
         if PBMS_APPROVER_ROLE in all_roles:
