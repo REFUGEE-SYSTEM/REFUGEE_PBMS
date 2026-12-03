@@ -218,6 +218,7 @@ env.cr.commit()
                 "grant_type": "password",
                 "username": username,
                 "password": password,
+                "scope": "openid",
             }
         ).encode("utf-8")
         req = urllib.request.Request(
@@ -225,8 +226,14 @@ env.cr.commit()
             data=body,
             headers={"Content-Type": "application/x-www-form-urlencoded"},
         )
-        with urllib.request.urlopen(req, timeout=15) as resp:
-            token_data = json.loads(resp.read().decode("utf-8"))
+        try:
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                token_data = json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            detail = exc.read().decode("utf-8", "replace")
+            raise AssertionError(
+                f"Keycloak token request failed (HTTP {exc.code}): {detail}"
+            ) from exc
         return _decode_jwt_payload(token_data["access_token"])
 
     def test_01_keycloak_oidc_claims(self):
