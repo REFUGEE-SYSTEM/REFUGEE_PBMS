@@ -97,6 +97,8 @@ jobs:
       - name: Start isolated Keycloak test realm
         run: |
           docker run -d --name refugee-registry-keycloak-1 -p 8280:8080 \
+            -e KC_BOOTSTRAP_ADMIN_USERNAME=ci-admin \
+            -e KC_BOOTSTRAP_ADMIN_PASSWORD=ci-admin-bootstrap-password \
             -v "$GITHUB_WORKSPACE/tests/fixtures/refugee-realm.json:/opt/keycloak/data/import/refugee-realm.json:ro" \
             quay.io/keycloak/keycloak:26.0.0 start-dev --import-realm
           for attempt in $(seq 1 60); do
@@ -107,6 +109,25 @@ jobs:
           done
           docker logs refugee-registry-keycloak-1
           exit 1
+
+      - name: Normalize imported Keycloak CI users and client
+        run: |
+          set -euo pipefail
+          KC="docker exec refugee-registry-keycloak-1 /opt/keycloak/bin/kcadm.sh"
+          docker exec refugee-registry-keycloak-1 /opt/keycloak/bin/kcadm.sh config credentials \
+            --server http://localhost:8080 --realm master \
+            --user ci-admin --password ci-admin-bootstrap-password
+          for username in admin alex.carter; do
+            user_id="$(docker exec refugee-registry-keycloak-1 /opt/keycloak/bin/kcadm.sh get users -r refugee -q username="$username" | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["id"])')"
+            if [ "$username" = "admin" ]; then password="ci-admin-password"; else password="ci-alex-password"; fi
+            docker exec refugee-registry-keycloak-1 /opt/keycloak/bin/kcadm.sh set-password \
+              -r refugee --username "$username" --new-password "$password" --temporary false
+            docker exec refugee-registry-keycloak-1 /opt/keycloak/bin/kcadm.sh update "users/$user_id" \
+              -r refugee -s 'enabled=true' -s 'requiredActions=[]'
+          done
+          client_uuid="$(docker exec refugee-registry-keycloak-1 /opt/keycloak/bin/kcadm.sh get clients -r refugee -q clientId=portal-hub | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["id"])')"
+          docker exec refugee-registry-keycloak-1 /opt/keycloak/bin/kcadm.sh update "clients/$client_uuid" \
+            -r refugee -s 'publicClient=true' -s 'directAccessGrantsEnabled=true' -s 'standardFlowEnabled=true'
 
       - name: Start disposable Refugee Registry PostgreSQL
         run: docker compose -p refugee-registry -f tests/fixtures/registry-compose.yml up -d --wait
