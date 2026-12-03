@@ -64,6 +64,7 @@ jobs:
           manifest = ast.literal_eval((addon / "__manifest__.py").read_text())
           assert manifest.get("installable") is True
           assert "g2p_pbms_program_access" in manifest.get("depends", [])
+          assert "auth_oauth" in manifest.get("depends", [])
           print(f"Validated {len(xml_files)} XML files and {len(csv_files)} CSV files.")
           PY
 
