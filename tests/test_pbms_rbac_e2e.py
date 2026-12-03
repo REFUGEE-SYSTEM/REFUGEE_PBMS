@@ -336,7 +336,7 @@ env.cr.commit()
         # A separate enrolment approver must finalize the list before the
         # disbursement-cycle creator is allowed to create a disbursement cycle.
         enrol_approver_rpc = RpcClient(
-            ODOO_URL, ODOO_DB, KEYCLOAK_ALEX_USERNAME, KEYCLOAK_ALEX_PASSWORD
+            ODOO_URL, ODOO_DB, "alex.carter@refugee.local", KEYCLOAK_ALEX_PASSWORD
         )
         enrol_approver_rpc.authenticate_http()
         enrol_approver_rpc.jsonrpc(
