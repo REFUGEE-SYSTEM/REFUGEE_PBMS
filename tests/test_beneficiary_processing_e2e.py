@@ -374,7 +374,7 @@ class BeneficiaryProcessingE2ETests(unittest.TestCase):
                 "disbursement_list_counts_summary", "refugee_disbursement_line_ids",
             ]},
         )[0]
-        self.assertRegex(snapshot["as_of_display"], r"^\\d{2}:\\d{2}:\\d{2}$")
+        self.assertRegex(snapshot["as_of_display"], r"^\d{2}:\d{2}:\d{2}$")
         self.assertIsNotNone(snapshot["processing_scorecard_summary"])
         self.assertIsNotNone(snapshot["disbursement_list_counts_summary"])
 
