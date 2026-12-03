@@ -46,6 +46,27 @@ class BeneficiaryProcessingE2ETests(unittest.TestCase):
     def approver(self, model, method, args=None, kwargs=None):
         return self.rpc(self.approver_uid, self.approver_password, model, method, args, kwargs)
 
+    def update_registry_row(self, field, value):
+        allowed = {
+            "gender": {"FEMALE"},
+            "legal_status": {"RECOGNISED_REFUGEE"},
+        }
+        if field not in allowed or value not in allowed[field]:
+            raise ValueError("Unsupported CI fixture mutation")
+        sql = (
+            f"UPDATE public.g2p_register_refugees SET {field} = '{value}' "
+            "WHERE internal_record_id = 'ci-refugee-006'"
+        )
+        result = subprocess.run(
+            ["docker", "compose", "-p", "refugee-registry", "-f",
+             "tests/fixtures/registry-compose.yml", "exec", "-T", "postgres",
+             "psql", "-U", "registry_admin", "-d", "refugee_registry_db",
+             "-v", "ON_ERROR_STOP=1", "-c", sql],
+            capture_output=True, text=True,
+        )
+        if result.returncode != 0:
+            self.fail(f"Could not update late-eligible fixture record: {result.stderr}")
+
     def wait_for_eligibility(self, list_id, timeout=240):
         deadline = time.time() + timeout
         last = None
@@ -165,6 +186,14 @@ class BeneficiaryProcessingE2ETests(unittest.TestCase):
         self.assertEqual(approved["workflow_approval_status"], "APPROVED")
         self.assertEqual(approved["list_workflow_status"], "approved_final_enrolment")
 
+        # Simulate a registry change after enrolment approval. A new eligible
+        # person must not enter this disbursement cycle without being approved
+        # in the enrolled beneficiary list.
+        if "RWCNSP" in program_name:
+            self.update_registry_row("gender", "FEMALE")
+        else:
+            self.update_registry_row("legal_status", "RECOGNISED_REFUGEE")
+
         disb_cycle_id = self.admin(
             "g2p.disbursement.cycle", "create",
             [{"program_id": program_id, "cycle_number": int(suffix[4:], 16) + 1}],
@@ -176,7 +205,10 @@ class BeneficiaryProcessingE2ETests(unittest.TestCase):
               "entitlement_process_status": "pending"}],
         )
         disb_result = self.wait_for_eligibility(disb_list_id)
-        self.assertGreater(disb_result["number_of_registrants"], 0)
+        self.assertEqual(
+            disb_result["number_of_registrants"], expected_eligible,
+            "Disbursement must be restricted to the previously approved enrolment list",
+        )
         disb_uuid = self.admin(
             "g2p.beneficiary.list", "read", [[disb_list_id]], {"fields": ["beneficiary_list_id"]}
         )[0]["beneficiary_list_id"]
