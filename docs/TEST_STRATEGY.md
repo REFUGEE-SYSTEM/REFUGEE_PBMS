@@ -1,0 +1,48 @@
+# Refugee PBMS automated test strategy
+
+## CI coverage layers
+
+1. **Static and packaging validation**
+   - Python compilation, shell syntax, JavaScript syntax, XML parsing, CSV structure and Docker Compose rendering.
+   - Install/manifest dependency checks and all pure helper unit tests.
+2. **Registry security integration**
+   - Disposable PostgreSQL instance with representative refugee records.
+   - Execute the production read-only grant script.
+   - Prove SELECT succeeds and INSERT/UPDATE fail for the PBMS registry account.
+3. **Odoo and RBAC integration**
+   - Fresh Odoo database and addon installation.
+   - Seed deterministic administrator and approver users.
+   - Keycloak realm with test-only OIDC users and role claims.
+   - Programme, cycle, approval, separation-of-duties, direct-write denial and audit immutability checks.
+4. **Programme configuration regression**
+   - RWCNSP and RICAP programme, benefit-code, eligibility and entitlement configuration.
+   - Exactly-one-record checks to catch non-idempotent seeding.
+5. **Staff API contracts**
+   - Health, OpenAPI route registration, required request-body validation and documentation endpoint.
+6. **Celery contracts and live processing**
+   - Worker task registration and beat schedule registration.
+   - Live beneficiary eligibility and entitlement processing against the disposable Refugee Registry database.
+7. **Diagnostics**
+   - Preserve Compose status and service logs on failed CI runs; always remove disposable containers and volumes.
+
+## Business flows covered
+
+- Refugee registry type selection and adapter factory dispatch.
+- Refugee record SQL mapping, search pagination and beneficiary summaries.
+- Programme configuration, benefit-code limits, eligibility and entitlement rules.
+- Enrolment cycle/list processing and asynchronous worker status transitions.
+- Approval queue visibility, role/stage authorization, rejection reason validation and approval audit.
+- Separation of duties: list creator, cycle creator and previous-stage reviewer cannot approve.
+- Direct approval-history/list-status modification denial and immutable audit log.
+- Disbursement cycle/list processing, entitlement calculation and summary generation.
+- Cash and in-kind reporting, zero-entitlement rows, missing bank data and status labels.
+- API endpoint presence and request validation.
+- Registry read-only database boundary.
+
+## Deliberate integration boundary
+
+The standalone PBMS stack documents G2P Bridge/SPAR payout integration as out of scope. PBMS CI therefore tests programme, eligibility, approval, entitlement, summary and disbursement API contracts, but must not claim to verify a real bank payout or MT940 reconciliation. Those flows belong in the separate Refugee-G2P-Bridge end-to-end suite.
+
+## Business-rule clarification required
+
+The current RICAP seed description mentions beneficiaries aged 18 or older and vulnerability criteria, but its actual eligibility domain currently checks only legal_status = RECOGNISED_REFUGEE; its entitlement rule checks marital_status = SINGLE. RWCNSP's eligibility rule currently checks only gender = FEMALE, while its entitlement rule checks lifecycle_status = ACTIVE. CI should preserve and verify the current configured rules until the programme owner confirms the intended age, vulnerability, pregnancy/lactation and other qualification criteria. Do not silently broaden or narrow eligibility in test code.
