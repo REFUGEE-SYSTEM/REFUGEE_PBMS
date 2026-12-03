@@ -53,6 +53,10 @@ def disbursement_worker(id: str):
                 )
                 .first()
             )
+            if beneficiary_list is None:
+                raise LookupError(
+                    f"Beneficiary list {disbursement_batch.beneficiary_list_id} does not exist"
+                )
 
             # Get the mnemonics and construct narative for disbursement
             disbursement_cycle_mnemonic = (
@@ -126,7 +130,14 @@ def disbursement_worker(id: str):
             # Rollback all sessions
             bg_task_session.rollback()
 
-            disbursement_batch.disbursement_number_of_attempts += 1
+            if disbursement_batch is None:
+                _logger.error(
+                    "Cannot update disbursement status: batch id %s does not exist", id
+                )
+                raise
+            disbursement_batch.disbursement_number_of_attempts = (
+                disbursement_batch.disbursement_number_of_attempts or 0
+            ) + 1
             disbursement_batch.disbursement_processed_date = datetime.now(timezone.utc)
             disbursement_batch.disbursement_status = (
                 StatusEnum.pending.value
