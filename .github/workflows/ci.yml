@@ -121,7 +121,7 @@ jobs:
             user_id="$(docker exec refugee-registry-keycloak-1 /opt/keycloak/bin/kcadm.sh get users -r refugee -q username="$username" | python3 -c 'import json,sys; print(json.load(sys.stdin)[0]["id"])')"
             if [ "$username" = "admin" ]; then password="ci-admin-password"; else password="ci-alex-password"; fi
             docker exec refugee-registry-keycloak-1 /opt/keycloak/bin/kcadm.sh set-password \
-              -r refugee --username "$username" --new-password "$password" --temporary false
+              -r refugee --username "$username" --new-password "$password"
             docker exec refugee-registry-keycloak-1 /opt/keycloak/bin/kcadm.sh update "users/$user_id" \
               -r refugee -s 'enabled=true' -s 'requiredActions=[]'
           done
