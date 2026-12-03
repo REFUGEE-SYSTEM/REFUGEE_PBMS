@@ -32,6 +32,8 @@
     {
       "username": "admin",
       "enabled": true,
+      "firstName": "CI",
+      "lastName": "Administrator",
       "email": "admin@refugee.local",
       "emailVerified": true,
       "requiredActions": [],
@@ -41,6 +43,8 @@
     {
       "username": "alex.carter",
       "enabled": true,
+      "firstName": "Alex",
+      "lastName": "Carter",
       "email": "alex.carter@refugee.local",
       "emailVerified": true,
       "requiredActions": [],
