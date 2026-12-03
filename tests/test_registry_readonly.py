@@ -45,15 +45,20 @@ class RegistryReadOnlyTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(int(result.stdout.strip()), 6)
 
-    def test_read_only_user_cannot_insert_or_update(self):
-        insert = self.psql(
-            "INSERT INTO public.g2p_register_refugees (internal_record_id) VALUES ('ci-should-not-insert')"
+    def test_read_only_user_cannot_insert_update_delete_or_truncate(self):
+        statements = (
+            ("INSERT", "INSERT INTO public.g2p_register_refugees (internal_record_id) VALUES ('ci-should-not-insert')"),
+            ("UPDATE", "UPDATE public.g2p_register_refugees SET record_name='tampered' WHERE internal_record_id='ci-refugee-001'"),
+            ("DELETE", "DELETE FROM public.g2p_register_refugees WHERE internal_record_id='ci-refugee-001'"),
+            ("TRUNCATE", "TRUNCATE TABLE public.g2p_register_refugees"),
         )
-        self.assertNotEqual(insert.returncode, 0, "PBMS registry account unexpectedly has INSERT permission")
-        update = self.psql(
-            "UPDATE public.g2p_register_refugees SET record_name='tampered' WHERE internal_record_id='ci-refugee-001'"
-        )
-        self.assertNotEqual(update.returncode, 0, "PBMS registry account unexpectedly has UPDATE permission")
+        for operation, sql in statements:
+            with self.subTest(operation=operation):
+                result = self.psql(sql)
+                self.assertNotEqual(
+                    result.returncode, 0,
+                    f"PBMS registry account unexpectedly has {operation} permission",
+                )
 
     def test_role_is_not_privileged(self):
         result = self.psql(
