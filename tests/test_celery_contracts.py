@@ -27,6 +27,38 @@ class CeleryContractTests(unittest.TestCase):
             self.assertGreater(schedule[name]["schedule"], 0, name)
 
     @unittest.skipUnless(HAS_WORKER, "Worker package is not installed in this container")
+    def test_disbursement_queries_bind_approved_registrant_ids(self):
+        from sqlalchemy import text
+        from openg2p_bg_task_celery_workers.helpers.query_helper import (
+            construct_eligibility_query,
+            construct_priority_query,
+            filter_eligibility_query,
+        )
+
+        approved_ids = ["ref-001", "ref-002' OR 1=1 --"]
+        base = text("SELECT internal_record_id FROM g2p_register_refugees WHERE gender='FEMALE'")
+        filtered = filter_eligibility_query(base, approved_ids)
+        self.assertIn("IN :registrant_ids", filtered.text)
+        self.assertNotIn("ref-002", filtered.text)
+        self.assertEqual(filtered._bindparams["registrant_ids"].value, approved_ids)
+
+        priority = construct_priority_query(
+            ["SELECT internal_record_id FROM g2p_register_refugees WHERE gender='FEMALE'"],
+            approved_ids,
+        )
+        self.assertIn("IN :registrant_ids", priority.text)
+        self.assertNotIn("ref-002", priority.text)
+        self.assertEqual(priority._bindparams["registrant_ids"].value, approved_ids)
+
+        combined = construct_eligibility_query([
+            (None, "NONE"),
+            ("SELECT internal_record_id FROM g2p_register_refugees WHERE gender='FEMALE'", "NONE"),
+        ])
+        self.assertIn("SELECT internal_record_id", combined.text)
+        with self.assertRaises(ValueError):
+            filter_eligibility_query(base, [])
+
+    @unittest.skipUnless(HAS_WORKER, "Worker package is not installed in this container")
     def test_worker_tasks_are_registered(self):
         from openg2p_bg_task_celery_workers.app import celery_app
 
