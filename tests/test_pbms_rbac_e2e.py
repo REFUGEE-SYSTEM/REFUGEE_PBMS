@@ -649,15 +649,24 @@ except UserError:
     sod_blocked = True
 assert sod_blocked, "Self-approval must raise UserError!"
 
-# 9. Audit log entries created and immutable
-audit = env['g2p.pbms.audit.log'].with_user(admin).search([], limit=5)
+# 9. Denied attempts must survive transaction rollback; audit rows are immutable
+audit_model = env['g2p.pbms.audit.log'].sudo()
+audit = audit_model.search([], limit=5)
 assert len(audit) >= 1, "Audit log should be readable by admin"
-imm_err = False
+denied_audit = audit_model.search([('outcome', '=', 'DENIED')], limit=10)
+assert len(denied_audit) >= 1, "Denied actions must be persisted in the audit log"
+write_blocked = False
 try:
     audit[0].sudo().write({'reason': 'tamper'})
 except AccessError:
-    imm_err = True
-assert imm_err, "Audit log must be immutable"
+    write_blocked = True
+assert write_blocked, "Audit log must reject writes"
+delete_blocked = False
+try:
+    audit[0].sudo().unlink()
+except AccessError:
+    delete_blocked = True
+assert delete_blocked, "Audit log must reject deletion"
 
 env.cr.rollback()
 print("ALL_ORM_RBAC_ASSERTIONS_PASSED")
