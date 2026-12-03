@@ -145,8 +145,8 @@ jobs:
           PBMS_ODOO_URL: http://127.0.0.1:8369
           PBMS_ODOO_CONTAINER: refugee-pbms-pbms-odoo-1
           PBMS_KEYCLOAK_CLIENT_ID: portal-hub
-          PBMS_KEYCLOAK_TEST_ADMIN_PASSWORD: admin
-          PBMS_KEYCLOAK_TEST_ALEX_PASSWORD: alex-password
+          PBMS_KEYCLOAK_TEST_ADMIN_PASSWORD: ci-admin-password
+          PBMS_KEYCLOAK_TEST_ALEX_PASSWORD: ci-alex-password
         run: |
           set -a
           source .env
