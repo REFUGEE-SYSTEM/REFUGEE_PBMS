@@ -572,6 +572,7 @@ env['g2p.workflow.stage.definition'].with_user(admin).create({
 ec = env['g2p.enrollment.cycle'].with_user(admin).create({'program_id': prog.id, 'cycle_name': 'C1', 'cycle_number': 1})
 enrol_bl = env['g2p.beneficiary.list'].with_user(admin).create({
     'mnemonic': f'E_{suffix}', 'enrollment_cycle_id': ec.id, 'list_stage': 'enrollment',
+    'eligibility_process_status': 'complete', 'number_of_registrants': 2,
 })
 # Finalize enrolment through the authorized approver before disbursement creation.
 enrol_bl.with_user(alex).action_approve_stage(reason='Final enrolment approval before disbursement')
