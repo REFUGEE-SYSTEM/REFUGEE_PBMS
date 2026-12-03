@@ -231,6 +231,18 @@ class BeneficiaryProcessingE2ETests(unittest.TestCase):
             blocked.exception.faultString.lower(),
         )
 
+        # The model-level create API must enforce the same boundary; callers
+        # must not be able to bypass the wizard with a direct RPC create.
+        with self.assertRaises(xmlrpc.client.Fault) as direct_blocked:
+            self.admin(
+                "g2p.disbursement.cycle", "create",
+                [{"program_id": program_id, "cycle_number": int(suffix[4:], 16) + 1}],
+            )
+        self.assertIn(
+            "no enrolment cycle has completed final approval",
+            direct_blocked.exception.faultString.lower(),
+        )
+
         # Approval is performed through the real approver role and workflow, not by direct status writes.
         approval_result = self.approver(
             "g2p.beneficiary.list", "action_approve_stage", [[enrol_list_id]],
