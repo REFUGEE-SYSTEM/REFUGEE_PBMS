@@ -39,6 +39,8 @@ PBMS_APPROVER_GROUP_XMLIDS = (
     "base.group_user",
     "g2p_pbms.group_enrolment_approval",
     "g2p_pbms.group_disbursement_approval",
+    "g2p_pbms.group_enrolment_verification",
+    "g2p_pbms.group_disbursement_verification",
     "g2p_pbms.group_enrolment_1",
     "g2p_pbms.group_enrolment_2",
     "g2p_pbms.group_disbursement_1",
