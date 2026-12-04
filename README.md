@@ -5,10 +5,11 @@ Standalone OpenG2P Program & Benefit Management System (PBMS on Odoo 17) built a
 ## Quick Start
 
 ```bash
-./scripts/init-env.sh
 ./scripts/up.sh
 ./scripts/smoke-test.sh
 ```
+
+`./scripts/up.sh` automatically creates `.env` (via `./scripts/init-env.sh` if missing), provisions the `refugee-pbms-odoo` OIDC client, realm roles, and demo users into a running Keycloak instance (`./scripts/setup-keycloak.py`), installs the required Odoo & OIDC modules, configures PBMS SSO, and reconciles PBMS RBAC accounts.
 
 ## Connecting to Refugee-Registry (Read-Only)
 

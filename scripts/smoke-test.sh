@@ -72,7 +72,7 @@ pass "Odoo addon g2p_registry_type_refugee installed and config parameters set"
 
 # 5. Odoo HTTP + admin login + target_registry selection
 code="$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:${PBMS_ODOO_PORT:-8369}/web/login")"
-[[ "$code" == "200" ]] || fail "Odoo /web/login returned $code"
+[[ "$code" == "200" || "$code" == "302" ]] || fail "Odoo /web/login returned $code"
 python3 - <<'PY'
 import json, urllib.request
 env = dict(line.strip().split("=", 1) for line in open(".env") if line.strip() and not line.startswith("#") and "=" in line)

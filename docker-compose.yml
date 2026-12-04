@@ -36,7 +36,7 @@ services:
 
   pbms-odoo:
     image: openg2p/openg2p-pbms-core@sha256:6b4d4a40b11644ec9cb5133bfcd622aca45aa6ecd71880b9f92db149450a86f8
-    pull_policy: never
+    pull_policy: missing
     restart: unless-stopped
     environment:
       ODOO_DATABASE_HOST: postgres
