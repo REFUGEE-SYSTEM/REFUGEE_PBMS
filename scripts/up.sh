@@ -56,11 +56,14 @@ SQL
 else
   MISSING_MODS="$(docker compose exec -T postgres psql -U "$DB_USER" -d "$ODOO_DB" -tAc \
     "SELECT string_agg(name, ',') FROM ir_module_module WHERE name IN ('g2p_pbms_program_access','g2p_auth_oidc','g2p_auth_oidc_keycloak','g2p_disable_password_login','g2p_registry_type_refugee') AND state != 'installed'" || true)"
+  echo "[up] Ensuring required modules are installed and upgrading g2p_registry_type_refugee in '${ODOO_DB}' ..."
+  docker compose stop pbms-odoo >/dev/null 2>&1 || true
   if [[ -n "$MISSING_MODS" ]]; then
-    echo "[up] Installing missing modules (${MISSING_MODS}) in '${ODOO_DB}' ..."
-    docker compose stop pbms-odoo >/dev/null 2>&1 || true
     docker compose run --rm --no-deps -T pbms-odoo \
-      odoo -d "$ODOO_DB" -i "$MISSING_MODS" --stop-after-init --without-demo=all
+      odoo -d "$ODOO_DB" -i "$MISSING_MODS" -u g2p_registry_type_refugee --stop-after-init --without-demo=all
+  else
+    docker compose run --rm --no-deps -T pbms-odoo \
+      odoo -d "$ODOO_DB" -u g2p_registry_type_refugee --stop-after-init --without-demo=all
   fi
 fi
 
