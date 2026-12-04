@@ -47,13 +47,6 @@ SECURITY_SCREENING_SELECTION = [
     ("REFERRED", "Referred"),
 ]
 
-PRESENCE_STATUS_SELECTION = [
-    ("PRESENT", "Present"),
-    ("TEMPORARILY_ABSENT", "Temporarily absent"),
-    ("LEFT", "Left"),
-    ("DECEASED", "Deceased"),
-]
-
 UNACCOMPANIED_SEPARATED_SELECTION = [
     ("NO", "No"),
     ("UNACCOMPANIED", "Unaccompanied"),
@@ -69,47 +62,6 @@ MARITAL_STATUS_SELECTION = [
     ("ENGAGED", "Engaged"),
 ]
 
-EDUCATION_LEVEL_SELECTION = [
-    ("ILLITERATE", "Illiterate"),
-    ("CAN_READ_AND_WRITE", "Can read and write"),
-    ("NON_FORMAL", "Non-formal education"),
-    ("NEVER_ATTEND", "Never attended"),
-    ("BASIC", "Basic"),
-    ("PRIMARY", "Primary"),
-    ("INTERMEDIARY", "Intermediary"),
-    ("SECONDARY", "Secondary"),
-    ("TERTIARY", "Tertiary"),
-    ("HIGHER_EDUCATION", "Higher education"),
-]
-
-RELIGION_SELECTION = [
-    ("CHRISTIANITY", "Christianity"),
-    ("ISLAM", "Islam"),
-    ("TRADITIONAL", "Traditional / Indigenous Beliefs"),
-    ("HINDUISM", "Hinduism"),
-    ("BUDDHISM", "Buddhism"),
-    ("OTHER", "Other"),
-    ("NONE", "No Religion"),
-    ("PREFER_NOT_TO_SAY", "Prefer Not to Say"),
-]
-
-RECORD_STATUS_SELECTION = [
-    ("ACTIVE", "Active"),
-    ("INACTIVE", "Inactive"),
-    ("SUSPENDED", "Suspended"),
-    ("CLOSED", "Closed"),
-]
-
-EXIT_REASON_SELECTION = [
-    ("GRADUATED", "Graduated"),
-    ("RELOCATED", "Relocated"),
-    ("REPATRIATED", "Repatriated"),
-    ("RESETTLED", "Resettled"),
-    ("DECEASED", "Deceased"),
-    ("INACTIVE", "Inactive"),
-    ("INELIGIBLE", "Ineligible"),
-]
-
 WASHINGTON_GROUP_SELECTION = [
     ("NO_DIFFICULTY", "No difficulty"),
     ("SOME_DIFFICULTY", "Some difficulty"),
@@ -117,32 +69,21 @@ WASHINGTON_GROUP_SELECTION = [
     ("CANNOT_DO_AT_ALL", "Cannot do at all"),
 ]
 
-LANGUAGE_SELECTION = [
-    ("JUBA_ARABIC", "Juba Arabic"),
-    ("BARI", "Bari"),
-    ("DINKA", "Dinka"),
-    ("NUER", "Nuer"),
-    ("KISWAHILI", "Kiswahili"),
-    ("LINGALA", "Lingala"),
-    ("KINYARWANDA", "Kinyarwanda"),
-    ("FRENCH", "French"),
-    ("ARABIC", "Arabic"),
-    ("ENGLISH", "English"),
-    ("SOMALI", "Somali"),
-    ("TIGRINYA", "Tigrinya"),
+REGION_SELECTION = [
+    ("CENTRAL", "Central"),
+    ("EASTERN", "Eastern"),
+    ("NORTHERN", "Northern"),
+    ("WESTERN", "Western"),
 ]
 
-DUPLICATE_CHECK_SELECTION = [
-    ("UNIQUE", "Unique"),
-    ("POSSIBLE_DUPLICATE", "Possible duplicate"),
-    ("CONFIRMED_DUPLICATE", "Confirmed duplicate"),
-]
-
-AUTH_RESULT_SELECTION = [
-    ("FINGERPRINT_OK", "Fingerprint OK"),
-    ("IRIS_OK", "Iris OK"),
-    ("MANUAL_OVERRIDE", "Manual override"),
-    ("FAILED", "Failed"),
+HOUSEHOLD_RELATIONSHIP_SELECTION = [
+    ("SPOUSE", "Spouse"),
+    ("CHILD", "Child"),
+    ("PARENT", "Parent"),
+    ("SIBLING", "Sibling"),
+    ("GRANDPARENT", "Grandparent"),
+    ("OTHER_RELATIVE", "Other relative"),
+    ("NON_RELATIVE", "Non-relative"),
 ]
 
 
@@ -152,78 +93,91 @@ class G2PRegisterRefugees(models.Model):
     _auto = False
     _description = "Refugee Register (PBMS Metadata)"
 
-    internal_record_id = fields.Char(string="Internal Record ID")
-    functional_record_id = fields.Char(string="Functional Record ID")
-    foundational_id = fields.Char(string="Foundational ID")
-    record_name = fields.Char(string="Full Name")
-    first_name = fields.Char(string="First Name")
-    middle_name = fields.Char(string="Middle Name")
-    last_name = fields.Char(string="Last Name")
+    # Personal Information
+    last_name = fields.Char(string="Surname / Family Name")
+    given_name = fields.Char(string="Given Name(s)")
     gender = fields.Selection(selection=GENDER_SELECTION, string="Gender")
-    birth_date = fields.Date(string="Birth Date")
-    is_birth_date_estimated = fields.Boolean(string="Birth Date Estimated")
+    is_birth_date_estimated = fields.Boolean(string="Date of Birth Is Estimated?")
+    birth_date = fields.Date(string="Date of Birth")
     place_of_birth = fields.Char(string="Place of Birth")
-    nationality = fields.Selection(selection=NATIONALITY_SELECTION, string="Nationality")
-    country_of_origin = fields.Selection(
-        selection=COUNTRY_OF_ORIGIN_SELECTION, string="Country of Origin"
-    )
-    legal_status = fields.Selection(selection=LEGAL_STATUS_SELECTION, string="Legal Status")
-    rsd_application_date = fields.Date(string="RSD Application Date")
-    security_screening_status = fields.Selection(
-        selection=SECURITY_SCREENING_SELECTION, string="Security Screening Status"
-    )
-    presence_status = fields.Selection(
-        selection=PRESENCE_STATUS_SELECTION, string="Presence Status"
-    )
-    unaccompanied_separated_status = fields.Selection(
-        selection=UNACCOMPANIED_SEPARATED_SELECTION,
-        string="Unaccompanied/Separated Status",
-    )
     marital_status = fields.Selection(
         selection=MARITAL_STATUS_SELECTION, string="Marital Status"
     )
-    occupation = fields.Char(string="Occupation")
-    income_level = fields.Char(string="Income Level")
-    language_code = fields.Selection(selection=LANGUAGE_SELECTION, string="Language")
-    education_level = fields.Selection(
-        selection=EDUCATION_LEVEL_SELECTION, string="Education Level"
+    country_of_origin = fields.Selection(
+        selection=COUNTRY_OF_ORIGIN_SELECTION, string="Country of Origin"
     )
-    highest_education_level = fields.Selection(
-        selection=EDUCATION_LEVEL_SELECTION, string="Highest Education Level"
+    nationality = fields.Selection(
+        selection=NATIONALITY_SELECTION, string="Nationality / Citizenship"
     )
-    religion = fields.Selection(selection=RELIGION_SELECTION, string="Religion")
-    record_status = fields.Selection(
-        selection=RECORD_STATUS_SELECTION, string="Record Status"
+    languages_known = fields.Char(string="Preferred Language(s)")
+    arrival_date = fields.Date(string="Arrival Date in Uganda")
+    current_region = fields.Selection(
+        selection=REGION_SELECTION, string="Current Region"
     )
-    lifecycle_status = fields.Selection(
-        selection=RECORD_STATUS_SELECTION, string="Lifecycle Status"
-    )
-    arrival_date = fields.Date(string="Arrival Date")
-    registration_date = fields.Date(string="Registration Date")
-    enrolment_date = fields.Date(string="Enrolment Date")
-    exit_date = fields.Date(string="Exit Date")
-    exit_reason = fields.Selection(selection=EXIT_REASON_SELECTION, string="Exit Reason")
-    duplicate_check_result = fields.Selection(
-        selection=DUPLICATE_CHECK_SELECTION, string="Duplicate Check Result"
-    )
-    auth_result = fields.Selection(selection=AUTH_RESULT_SELECTION, string="Auth Result")
-    address_line_1 = fields.Char(string="Address Line 1")
-    address_line_2 = fields.Char(string="Address Line 2")
-    postal_code = fields.Char(string="Postal Code")
-    country_code = fields.Selection(selection=COUNTRY_SELECTION, string="Country Code")
+    current_settlement = fields.Char(string="Current Settlement")
+    record_image_document_id = fields.Char(string="Photo")
 
-    # Washington Group disability & medical fields
-    wg_seeing = fields.Selection(selection=WASHINGTON_GROUP_SELECTION, string="WG Seeing")
-    wg_hearing = fields.Selection(selection=WASHINGTON_GROUP_SELECTION, string="WG Hearing")
-    wg_walking = fields.Selection(selection=WASHINGTON_GROUP_SELECTION, string="WG Walking")
+    # Household Details
+    has_household = fields.Boolean(string="Part of a household?")
+    household_size = fields.Integer(string="Household Size")
+    number_of_males = fields.Integer(string="Number of Males")
+    number_of_females = fields.Integer(string="Number of Females")
+    number_of_children_under_18 = fields.Integer(
+        string="Number of Children Under 18"
+    )
+    is_head_of_household = fields.Boolean(string="Head of Household?")
+    relationship_to_head = fields.Selection(
+        selection=HOUSEHOLD_RELATIONSHIP_SELECTION, string="Relationship to Head"
+    )
+    household_phone = fields.Char(string="Household Phone")
+    household_address = fields.Char(
+        string="Household Address (Current Address or Settlement)"
+    )
+
+    # Legal Status
+    legal_status = fields.Selection(
+        selection=LEGAL_STATUS_SELECTION, string="Legal Status"
+    )
+    rsd_application_date = fields.Date(string="RSD Application Date")
+    security_screening_status = fields.Selection(
+        selection=SECURITY_SCREENING_SELECTION, string="Security Screening Cleared?"
+    )
+
+    # Protection / UASC
+    unaccompanied_separated_status = fields.Selection(
+        selection=UNACCOMPANIED_SEPARATED_SELECTION,
+        string="Unaccompanied or Separated Child",
+    )
+    child_count = fields.Integer(string="Child Count")
+
+    # Health & Disability (Washington Group)
+    wg_seeing = fields.Selection(
+        selection=WASHINGTON_GROUP_SELECTION, string="Difficulty Seeing"
+    )
+    wg_hearing = fields.Selection(
+        selection=WASHINGTON_GROUP_SELECTION, string="Difficulty Hearing"
+    )
+    wg_walking = fields.Selection(
+        selection=WASHINGTON_GROUP_SELECTION, string="Difficulty Walking / Climbing"
+    )
     wg_remembering = fields.Selection(
-        selection=WASHINGTON_GROUP_SELECTION, string="WG Remembering"
+        selection=WASHINGTON_GROUP_SELECTION,
+        string="Difficulty Remembering / Concentrating",
     )
     wg_self_care = fields.Selection(
-        selection=WASHINGTON_GROUP_SELECTION, string="WG Self Care"
+        selection=WASHINGTON_GROUP_SELECTION, string="Difficulty with Self-Care"
     )
     wg_communicating = fields.Selection(
-        selection=WASHINGTON_GROUP_SELECTION, string="WG Communicating"
+        selection=WASHINGTON_GROUP_SELECTION, string="Difficulty Communicating"
     )
-    has_serious_medical_condition = fields.Boolean(string="Has Serious Medical Condition")
-    programmes_enrolled = fields.Char(string="Programmes Enrolled")
+    has_serious_medical_condition = fields.Boolean(
+        string="Serious Medical Condition / Chronic Illness"
+    )
+
+    # Consent
+    informed_consent_given = fields.Boolean(string="Informed Consent Given")
+    informed_consent_date = fields.Date(string="Informed Consent Date")
+    partner_data_sharing_consent = fields.Char(
+        string="Consent for Data Sharing with Partners"
+    )
+    consent_document_id = fields.Char(string="Consent Document")
