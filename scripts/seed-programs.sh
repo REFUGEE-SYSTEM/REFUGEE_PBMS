@@ -9,7 +9,7 @@ Idempotently seeds the two configured PBMS programs via Odoo JSON-RPC:
   1. Refugee Women & Children Nutrition Support Program (RWCNSP)
      - Benefit code: MATERNAL_KIT (COMMODITY, kit, max_quantity=1.0)
      - Eligibility: RWCNSP (gender = FEMALE)
-     - Entitlement: RWCNSP_MATERNAL_ENT (lifecycle_status = ACTIVE, quantity=1.0)
+     - Entitlement: RWCNSP_MATERNAL_ENT (marital_status = MARRIED, quantity=1.0)
   2. Refugee Individual Cash Assistance Program
      - Benefit code: INDIVIDUAL_CASH (CASH_DIGITAL, UGX, max_quantity=1000.0)
      - Eligibility: RICAP_ELIGIBLE (legal_status = RECOGNISED_REFUGEE)
@@ -137,7 +137,7 @@ PROGRAMS = [
             "target_registry": "refugees",
             "quantity": 1.0,
             "decimal_places": 0,
-            "pbms_domain": '[("lifecycle_status", "=", "ACTIVE")]',
+            "pbms_domain": '[("marital_status", "=", "MARRIED")]',
         },
     },
     {
