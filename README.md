@@ -26,13 +26,13 @@ To revoke access:
 ./scripts/revoke-registry-readonly.sh
 ```
 
-## Seeding the Demo Program
+## Seeding Programs
 
 ```bash
-./scripts/seed-demo.sh
+./scripts/seed-programs.sh
 ```
 
-This idempotently creates the `UG_REF_CBI` program (`target_registry = refugees`), `UGX_CASH` benefit code, eligibility rule (`legal_status = 'RECOGNISED_REFUGEE'`, `record_status = 'ACTIVE'`), and flat `100,000 UGX` entitlement rule in PBMS Odoo.
+This idempotently creates the `RWCNSP` (`MATERNAL_KIT`) and `Refugee Individual Cash Assistance Program` (`INDIVIDUAL_CASH`) programs, eligibility rules, and entitlement rules in PBMS Odoo.
 
 ## Endpoints & Ports
 
