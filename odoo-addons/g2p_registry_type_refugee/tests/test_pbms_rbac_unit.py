@@ -71,6 +71,8 @@ class TestPbmsRbacUnit(unittest.TestCase):
         self.assertNotIn("g2p_pbms.group_program_editor", approver_set)
         self.assertIn("g2p_pbms.group_enrolment_approval", approver_set)
         self.assertIn("g2p_pbms.group_disbursement_approval", approver_set)
+        self.assertIn("g2p_pbms.group_enrolment_verification", approver_set)
+        self.assertIn("g2p_pbms.group_disbursement_verification", approver_set)
 
 
 if __name__ == "__main__":
