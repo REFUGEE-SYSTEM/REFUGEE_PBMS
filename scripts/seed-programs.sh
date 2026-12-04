@@ -76,6 +76,36 @@ def ensure_record(model, domain, vals):
     return rec_id, True
 
 
+def resolve_group_id(xml_id):
+    ids = rpc(
+        "object",
+        "execute_kw",
+        [db, uid, pw, "ir.model.data", "search_read", [[("module", "=", "g2p_pbms"), ("name", "=", xml_id)]], {"fields": ["res_id"], "limit": 1}],
+    )
+    if not ids:
+        raise RuntimeError(f"Group XML ID g2p_pbms.{xml_id} not found")
+    return ids[0]["res_id"]
+
+
+VERIFIER_GROUP_ID = resolve_group_id("group_beneficiary_list_verifier")
+APPROVER_GROUP_ID = resolve_group_id("group_disbursement_approver")
+
+WORKFLOW_STAGES = [
+    {
+        "cycle_type": "ENROLMENT",
+        "stage_number": 1,
+        "stage_name": "Stage 1 Approver",
+        "group_id": VERIFIER_GROUP_ID,
+    },
+    {
+        "cycle_type": "DISBURSEMENT",
+        "stage_number": 2,
+        "stage_name": "Stage 2 Approver",
+        "group_id": APPROVER_GROUP_ID,
+    },
+]
+
+
 PROGRAMS = [
     {
         "program": {
@@ -188,4 +218,13 @@ for spec in PROGRAMS:
         ent,
     )
     print(f"[seed-programs] Entitlement rule {ent['mnemonic']} id={ent_id} (created={created_ent})")
+
+    for st in WORKFLOW_STAGES:
+        wf_vals = dict(st, program_id=program_id)
+        wf_id, created_wf = ensure_record(
+            "g2p.workflow.stage.definition",
+            [("program_id", "=", program_id), ("cycle_type", "=", st["cycle_type"]), ("stage_number", "=", st["stage_number"])],
+            wf_vals,
+        )
+        print(f"[seed-programs] Workflow stage {st['cycle_type']} #{st['stage_number']} ({st['stage_name']}) id={wf_id} (created={created_wf})")
 PY
