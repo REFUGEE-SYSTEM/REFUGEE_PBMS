@@ -165,7 +165,12 @@ class ResUsersPbmsAccess(models.Model):
     def reconcile_pbms_rbac_accounts(self):
         """Idempotently align OIDC signup defaults and Admin / Alex Carter RBAC groups."""
         internal_group = self.env.ref("base.group_user", raise_if_not_found=False)
-        if internal_group:
+        if (
+            internal_group
+            and "auth.oauth.provider" in self.env
+            and "flow" in self.env["auth.oauth.provider"]._fields
+            and "signup_default_groups" in self.env["auth.oauth.provider"]._fields
+        ):
             oidc_providers = self.env["auth.oauth.provider"].sudo().search(
                 [("flow", "like", "oidc%")]
             )
