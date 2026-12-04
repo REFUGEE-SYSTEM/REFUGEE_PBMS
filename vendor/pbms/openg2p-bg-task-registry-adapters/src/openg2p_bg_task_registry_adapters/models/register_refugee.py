@@ -15,6 +15,7 @@ class G2PRegisterRefugee(G2PRegistry):
     last_name: Mapped[str] = mapped_column(String, nullable=True)
     gender: Mapped[str] = mapped_column(String, nullable=True)
     birth_date: Mapped[Date] = mapped_column(Date, nullable=True)
+    age: Mapped[int] = mapped_column(Integer, nullable=True)
     nationality: Mapped[str] = mapped_column(String, nullable=True)
     country_of_origin: Mapped[str] = mapped_column(String, nullable=True)
     legal_status: Mapped[str] = mapped_column(String, nullable=True)

@@ -6,7 +6,6 @@ Standalone OpenG2P Program & Benefit Management System (PBMS on Odoo 17) built a
 
 ```bash
 ./scripts/up.sh
-./scripts/smoke-test.sh
 ```
 
 `./scripts/up.sh` automatically creates `.env` (via `./scripts/init-env.sh` if missing), provisions the `refugee-pbms-odoo` OIDC client, realm roles, and demo users into a running Keycloak instance (`./scripts/setup-keycloak.py`), installs the required Odoo & OIDC modules, configures PBMS SSO, and reconciles PBMS RBAC accounts.
@@ -46,7 +45,6 @@ This idempotently creates the `RWCNSP` (`MATERNAL_KIT`) and `Refugee Individual 
 
 ## Operations
 
-- `./scripts/status.sh` — container status and endpoints
 - `./scripts/logs.sh [service]` — tail logs
 - `./scripts/down.sh` — stop containers (preserves volumes)
 - `./scripts/reset.sh [--yes]` — stop containers and delete `refugee_pbms_*` volumes only
