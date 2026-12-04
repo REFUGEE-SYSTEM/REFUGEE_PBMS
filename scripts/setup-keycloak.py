@@ -29,11 +29,10 @@ REALM_ROLES = [
 ]
 
 DEFAULT_USERS = [
-    ("admin", "Portal", "Admin", "admin@refugee.local", "admin", ["portal_intake", "portal_registry", "portal_pbms", "portal_dashboard", "pbms_admin"]),
     ("staff", "Local", "Developer", "staff@refugee.local", "staff", ["portal_intake", "portal_registry", "portal_pbms", "portal_dashboard", "pbms_staff"]),
-    ("approver", "PBMS", "Approver", "approver@example.com", "approver", ["portal_pbms", "pbms_approver"]),
     ("alex.carter", "Alex", "Carter", "alex.carter@refugee.local", "staff", ["portal_registry", "portal_pbms", "pbms_approver"]),
 ]
+REMOVED_USERS = ("admin", "approver")
 
 
 def load_env_file(path: Path) -> dict[str, str]:
@@ -136,6 +135,8 @@ def ensure_keycloak_running(kc_base: str, auto_start: bool) -> None:
 def main() -> int:
     pbms_env = load_env_file(ROOT_DIR / ".env")
     reg_env = load_env_file(ROOT_DIR.parent / "Refugee-Registry" / ".env")
+    if not reg_env:
+        reg_env = load_env_file(ROOT_DIR.parent.parent / "Refugee-Registry" / ".env")
 
     def get_val(key: str, default: str = "") -> str:
         return os.environ.get(key) or pbms_env.get(key) or default
@@ -145,11 +146,22 @@ def main() -> int:
     client_id = get_val("PBMS_KEYCLOAK_CLIENT_ID", "refugee-pbms-odoo")
     client_secret = get_val("PBMS_KEYCLOAK_CLIENT_SECRET", "")
     odoo_port = get_val("PBMS_ODOO_PORT", "8369")
-    admin_user = get_val("PBMS_KEYCLOAK_ADMIN") or reg_env.get("REFUGEE_KEYCLOAK_ADMIN") or "admin"
-    admin_pass = get_val("PBMS_KEYCLOAK_ADMIN_PASSWORD") or reg_env.get("REFUGEE_KEYCLOAK_ADMIN_PASSWORD") or "admin"
+    admin_user = (
+        get_val("PBMS_KEYCLOAK_ADMIN")
+        or reg_env.get("REFUGEE_KEYCLOAK_ADMIN")
+        or reg_env.get("KEYCLOAK_ADMIN")
+        or "admin"
+    )
+    admin_pass = (
+        get_val("PBMS_KEYCLOAK_ADMIN_PASSWORD")
+        or reg_env.get("REFUGEE_KEYCLOAK_ADMIN_PASSWORD")
+        or reg_env.get("KEYCLOAK_ADMIN_PASSWORD")
+        or "admin"
+    )
     auto_start = get_val("PBMS_AUTO_KEYCLOAK", "true").lower() != "false"
 
     ensure_keycloak_running(kc_base, auto_start=auto_start)
+    reachable = is_keycloak_reachable(kc_base)
 
     try:
         tok_resp = kc_req(
@@ -164,11 +176,15 @@ def main() -> int:
             },
         )
     except Exception as exc:
-        msg = f"[setup-keycloak] Keycloak not reachable at {kc_base} ({exc}); skipping OIDC client sync."
-        if OPTIONAL:
-            print(msg)
+        msg = f"[setup-keycloak] Keycloak setup failed at {kc_base} ({exc})."
+        if OPTIONAL and not reachable:
+            print(f"{msg} Skipping OIDC client sync because Keycloak is not reachable.")
             return 0
-        print(f"ERROR: {msg}", file=sys.stderr)
+        print(
+            f"ERROR: {msg}\n"
+            "Set PBMS_KEYCLOAK_ADMIN / PBMS_KEYCLOAK_ADMIN_PASSWORD in .env if your Keycloak uses custom admin credentials.",
+            file=sys.stderr,
+        )
         return 1
 
     tok = tok_resp["access_token"]
@@ -347,7 +363,7 @@ def main() -> int:
             )
         uid = users[0]["id"]
         current = {
-            r["name"]
+            r["name"]: r
             for r in kc_req(
                 kc_base,
                 f"/admin/realms/{urllib.parse.quote(realm)}/users/{uid}/role-mappings/realm",
@@ -367,6 +383,36 @@ def main() -> int:
                 token=tok,
                 body=missing,
             )
+        managed_role_names = {r[0] for r in REALM_ROLES}
+        extra = [
+            {"id": current[r]["id"], "name": r}
+            for r in current
+            if r in managed_role_names and r not in rnames
+        ]
+        if extra:
+            kc_req(
+                kc_base,
+                f"/admin/realms/{urllib.parse.quote(realm)}/users/{uid}/role-mappings/realm",
+                method="DELETE",
+                token=tok,
+                body=extra,
+            )
+
+    # 5. Remove deprecated users from the application realm
+    for old_uname in REMOVED_USERS:
+        old_users = kc_req(
+            kc_base,
+            f"/admin/realms/{urllib.parse.quote(realm)}/users?username={urllib.parse.quote(old_uname)}&exact=true",
+            token=tok,
+        )
+        for old_u in old_users:
+            kc_req(
+                kc_base,
+                f"/admin/realms/{urllib.parse.quote(realm)}/users/{old_u['id']}",
+                method="DELETE",
+                token=tok,
+            )
+            print(f"[setup-keycloak] Removed deprecated user '{old_uname}' from realm '{realm}'.")
 
     print(f"[setup-keycloak] Keycloak realm '{realm}' & client '{client_id}' ready.")
     return 0
