@@ -143,6 +143,7 @@ class RegisterRefugee(RegistryInterface):
                 last_name=row.get("last_name"),
                 gender=row.get("gender"),
                 birth_date=row.get("birth_date"),
+                age=row.get("age"),
                 nationality=row.get("nationality"),
                 country_of_origin=row.get("country_of_origin"),
                 legal_status=row.get("legal_status"),

@@ -99,6 +99,7 @@ class G2PRegisterRefugees(models.Model):
     gender = fields.Selection(selection=GENDER_SELECTION, string="Gender")
     is_birth_date_estimated = fields.Boolean(string="Date of Birth Is Estimated?")
     birth_date = fields.Date(string="Date of Birth")
+    age = fields.Integer(string="Age")
     place_of_birth = fields.Char(string="Place of Birth")
     marital_status = fields.Selection(
         selection=MARITAL_STATUS_SELECTION, string="Marital Status"

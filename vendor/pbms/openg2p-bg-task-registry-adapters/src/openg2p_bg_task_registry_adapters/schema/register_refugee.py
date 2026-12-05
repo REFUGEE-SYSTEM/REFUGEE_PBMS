@@ -13,6 +13,7 @@ class G2PRegisterRefugeePayload(G2PRegistryPayload):
     last_name: Optional[str] = None
     gender: Optional[str] = None
     birth_date: Optional[date] = None
+    age: Optional[int] = None
     nationality: Optional[str] = None
     country_of_origin: Optional[str] = None
     legal_status: Optional[str] = None
