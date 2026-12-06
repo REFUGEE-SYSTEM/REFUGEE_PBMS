@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 import json
 import logging
 import requests
+import time
 
 from odoo import _, api, fields, models
 from odoo.addons.g2p_pbms_program_access.models.program_definition import (
@@ -16,6 +17,14 @@ from .cycle_tabs_and_status_helper import (
     format_process_status_label,
     format_workflow_status_label,
 )
+from .process_monitoring_helper import (
+    build_monitoring_payload,
+    classify_monitoring_failure,
+    render_monitoring_html,
+)
+
+_MONITORING_CACHE = {}
+_MONITORING_CACHE_TTL_SEC = 5.0
 from .enrolment_management_helper import (
     detect_duplicate_beneficiaries,
     evaluate_beneficiary_eligibility,
@@ -690,6 +699,19 @@ class G2PBgtaskSummaryWizardRefugee(models.TransientModel):
         store=False,
     )
 
+    # --- Monitoring tab fields (Step 7 of 8, replacing Bank Details) ---
+    monitoring_html = fields.Html(
+        string="Process Monitoring",
+        compute="_compute_monitoring_fields",
+        sanitize=False,
+        store=False,
+    )
+    monitoring_last_updated = fields.Char(
+        string="Monitoring Last Updated",
+        compute="_compute_monitoring_fields",
+        store=False,
+    )
+
     # --- Part B2: Disbursement List tab fields ---
     disbursement_list_status_filter = fields.Selection(
         [
@@ -736,7 +758,15 @@ class G2PBgtaskSummaryWizardRefugee(models.TransientModel):
         self._compute_disbursement_batch_lines()
         self._compute_status_displays()
         self._compute_bank_details_fields()
+        self._compute_monitoring_fields()
         self._compute_disbursement_list_lines()
+        return True
+
+    def action_refresh_monitoring(self):
+        """Force-refresh Monitoring tab payload (bypasses 5s server-side cache)."""
+        self.ensure_one()
+        self.get_monitoring_payload(force_refresh=True)
+        self._compute_monitoring_fields()
         return True
 
     def action_retry_failed_tasks(self):
@@ -855,14 +885,18 @@ class G2PBgtaskSummaryWizardRefugee(models.TransientModel):
             rec.processing_scorecard_html = scorecard["html"]
             rec.as_of_display = now_str
 
-    def _fetch_bridge_envelope_statuses(self):
+    def _fetch_bridge_envelope_statuses(self, timeout_seconds=3, return_errors=False):
         self.ensure_one()
         api_url = self.env["ir.config_parameter"].sudo().get_param("g2p_pbms.g2p_bridge_api_url")
         sender_id = self.env["ir.config_parameter"].sudo().get_param("g2p_pbms.keymanager_sign_application_id")
-        if not api_url or not self.disbursement_envelope_line_ids:
-            return []
+        if not self.disbursement_envelope_line_ids:
+            return ([], None) if return_errors else []
+        if not api_url:
+            reason = "Bridge API URL is not configured"
+            return ([], reason) if return_errors else []
         statuses = []
-        endpoint = f"{api_url}/get_disbursement_envelope_status"
+        unavailable_reason = None
+        endpoint = f"{api_url.rstrip('/')}/get_disbursement_envelope_status"
         for env_line in self.disbursement_envelope_line_ids:
             if not env_line.disbursement_envelope_id:
                 continue
@@ -885,7 +919,7 @@ class G2PBgtaskSummaryWizardRefugee(models.TransientModel):
                     "Content-Type": "application/json",
                     "Signature": jwt_token,
                 }
-                resp = requests.post(endpoint, json=payload, headers=headers, timeout=5)
+                resp = requests.post(endpoint, json=payload, headers=headers, timeout=timeout_seconds)
                 resp.raise_for_status()
                 body = resp.json().get("response_body") or {}
                 rp = body.get("response_payload")
@@ -897,6 +931,12 @@ class G2PBgtaskSummaryWizardRefugee(models.TransientModel):
                     env_line.disbursement_envelope_id,
                     exc,
                 )
+                unavailable_reason = (
+                    classify_monitoring_failure(str(exc), "bridge")
+                    or "Bridge status temporarily unavailable"
+                )
+        if return_errors:
+            return statuses, unavailable_reason
         return statuses
 
     def _get_program_benefit_meta(self):
@@ -962,6 +1002,105 @@ class G2PBgtaskSummaryWizardRefugee(models.TransientModel):
             rec.bank_reconciled_summary = summary["reconciled_summary"]
             rec.bank_reversed_summary = summary["reversed_summary"]
             rec.bank_notes = summary["notes"]
+
+    def _get_sponsor_bank_info(self):
+        self.ensure_one()
+        if not self.program_id:
+            return {}
+        try:
+            link = (
+                self.env["g2p.warehouse.program.benefit.codes"]
+                .sudo()
+                .search([("program_id", "=", self.program_id.id)], limit=1)
+            )
+            if link and link.warehouse_id and getattr(link.warehouse_id, "is_sponsor_bank", False):
+                return {
+                    "bank_name": link.warehouse_id.name,
+                    "account_number": getattr(link.warehouse_id, "account_number", "") or "",
+                }
+        except Exception:
+            pass
+        return {}
+
+    def get_monitoring_payload(self, force_refresh=False):
+        self.ensure_one()
+        cache_key = (self.env.cr.dbname, self.id)
+        now_mono = time.monotonic()
+        if not force_refresh:
+            cached = _MONITORING_CACHE.get(cache_key)
+            if cached and (now_mono - cached[0]) < _MONITORING_CACHE_TTL_SEC:
+                return cached[1]
+
+        benefit_type, unit, _ = self._get_program_benefit_meta()
+        envelopes = [
+            {
+                "number_of_beneficiaries": e.number_of_beneficiaries,
+                "total_disbursement_quantity": e.total_disbursement_quantity,
+            }
+            for e in self.disbursement_envelope_line_ids
+        ]
+        batch_payloads = [b.disbursements for b in self.disbursement_batch_line_ids]
+        bridge_statuses, bridge_unavailable = self._fetch_bridge_envelope_statuses(
+            timeout_seconds=3, return_errors=True
+        )
+        bl = (
+            self.env["g2p.beneficiary.list"].browse(self.beneficiary_list_id)
+            if self.beneficiary_list_id
+            else False
+        )
+        cycle_meta = {
+            "cycle_id": getattr(self, "cycle_id", False) or self.id,
+            "approval_status": self.current_approval_status,
+            "eligibility_status": self.eligibility_process_status,
+            "entitlement_status": self.computation_status,
+            "envelope_status": self.envelope_status,
+            "batch_status": self.disbursement_batch_status,
+            "beneficiary_count": self.current_beneficiary_count,
+            "entitlement_count": self.total_entitlements,
+            "eligibility_error": bl.eligibility_latest_error_code if bl and bl.exists() else None,
+            "entitlement_error": bl.entitlement_latest_error_code if bl and bl.exists() else None,
+            "envelope_error": bl.envelope_creation_latest_error_code if bl and bl.exists() else None,
+            "batch_error": bl.dbc_latest_error_code if bl and bl.exists() else None,
+            "last_update": (
+                bl.write_date.strftime("%Y-%m-%d %H:%M:%S")
+                if bl and bl.exists() and bl.write_date
+                else "-"
+            ),
+            "refreshed_at": datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
+        }
+        payload = build_monitoring_payload(
+            benefit_type=benefit_type,
+            measurement_unit=unit,
+            cycle_meta=cycle_meta,
+            envelopes=envelopes,
+            batch_payloads=batch_payloads,
+            bridge_statuses=bridge_statuses,
+            bridge_unavailable_reason=bridge_unavailable,
+            sponsor_bank_info=self._get_sponsor_bank_info(),
+        )
+        _MONITORING_CACHE[cache_key] = (now_mono, payload)
+        return payload
+
+    @api.depends(
+        "list_stage",
+        "program_id",
+        "current_approval_status",
+        "eligibility_process_status",
+        "computation_status",
+        "envelope_status",
+        "disbursement_batch_status",
+        "disbursement_envelope_line_ids",
+        "disbursement_batch_line_ids",
+    )
+    def _compute_monitoring_fields(self):
+        for rec in self:
+            if (rec.list_stage or "").lower() != "disbursement":
+                rec.monitoring_html = ""
+                rec.monitoring_last_updated = ""
+                continue
+            payload = rec.get_monitoring_payload(force_refresh=False)
+            rec.monitoring_html = render_monitoring_html(payload)
+            rec.monitoring_last_updated = payload.get("last_updated") or "-"
 
     @api.depends(
         "list_stage",
