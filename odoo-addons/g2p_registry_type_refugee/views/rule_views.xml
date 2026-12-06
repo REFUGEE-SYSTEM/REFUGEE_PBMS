@@ -146,33 +146,16 @@
                        decoration-warning="disbursement_batch_status in ('pending', 'processing')"/>
             </xpath>
 
-            <!-- Part B1 & B2: Two new tabs placed after Disbursement Batches -->
+            <!-- Part B1 & B2: Monitoring (Step 7 of 8) and Disbursement List (Step 8 of 8) -->
             <xpath expr="//notebook" position="inside">
-                <page string="Bank Details" invisible="list_stage != 'disbursement' or current_approval_status != 'APPROVED'">
-                    <field name="is_inkind_program" invisible="1"/>
-                    <group invisible="not is_inkind_program">
-                        <div class="alert alert-info" role="alert">
-                            Not applicable (in-kind programme)
+                <page string="Monitoring" name="monitoring" invisible="list_stage != 'disbursement' or current_approval_status != 'APPROVED'">
+                    <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+                        <div>
+                            <button name="action_refresh_monitoring" type="object" string="Refresh now" class="btn btn-secondary btn-sm pm-refresh-btn"/>
+                            <span class="ms-2 text-muted small">Last updated: <field name="monitoring_last_updated" readonly="1" class="d-inline"/></span>
                         </div>
-                    </group>
-                    <group invisible="is_inkind_program">
-                        <group string="Allocation &amp; Selection">
-                            <field name="bank_allocated_amount" string="Allocated for this cycle (envelope total)" readonly="1"/>
-                            <field name="bank_selected_summary" string="Selected Beneficiaries" readonly="1"/>
-                            <field name="bank_unselected_summary" string="Unselected Beneficiaries" readonly="1"/>
-                        </group>
-                        <group string="Bank &amp; Reconciliation">
-                            <field name="bank_sent_summary" string="Sent to Bank" readonly="1"/>
-                            <field name="bank_not_sent_summary" string="Not Sent to Bank" readonly="1"/>
-                            <field name="bank_funds_available_status" string="Funds Available Status" readonly="1"/>
-                            <field name="bank_funds_blocked_display" string="Funds Blocked" readonly="1"/>
-                            <field name="bank_reconciled_summary" string="Reconciled" readonly="1"/>
-                            <field name="bank_reversed_summary" string="Reversed" readonly="1"/>
-                        </group>
-                        <group colspan="2" string="Notes">
-                            <field name="bank_notes" nolabel="1" readonly="1"/>
-                        </group>
-                    </group>
+                    </div>
+                    <field name="monitoring_html" nolabel="1" readonly="1" widget="html"/>
                 </page>
                 <page string="Disbursement List" invisible="list_stage != 'disbursement' or current_approval_status != 'APPROVED'">
                     <group>
