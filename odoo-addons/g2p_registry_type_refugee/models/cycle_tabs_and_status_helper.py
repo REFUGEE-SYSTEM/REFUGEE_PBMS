@@ -281,8 +281,12 @@ def build_disbursement_list_rows(
             reason = "All envelope disbursements reconciled"
         elif overall_dispatch_status == "sent":
             status_code = "sent"
-            status_label = "Sent to bank (Overall only)"
-            reason = "Envelope shipped to bank (per-person status unavailable)"
+            if is_inkind:
+                status_label = "Dispatched to warehouse/agency"
+                reason = "Dispatched to warehouse/agency (per-person status unavailable)"
+            else:
+                status_label = "Sent to bank (Overall only)"
+                reason = "Envelope shipped to bank (per-person status unavailable)"
         elif overall_dispatch_status == "failed":
             status_code = "failed"
             status_label = "Failed (Overall only)"
@@ -290,7 +294,11 @@ def build_disbursement_list_rows(
         else:
             status_code = "queued"
             status_label = "Queued (Overall only)"
-            reason = "Pending bank dispatch (per-person status unavailable)"
+            reason = (
+                "Pending warehouse/agency dispatch (per-person status unavailable)"
+                if is_inkind
+                else "Pending bank dispatch (per-person status unavailable)"
+            )
 
         counts[status_label] = counts.get(status_label, 0) + 1
         rows.append(

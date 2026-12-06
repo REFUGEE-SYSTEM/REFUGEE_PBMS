@@ -118,6 +118,61 @@ class TestCycleTabsAndStatusHelper(unittest.TestCase):
         self.assertEqual(filtered[0]["functional_id"], "RF-002")
         self.assertEqual(filtered[0]["entitlement_display"], "0 units (Wheelchair)")
 
+    def test_disbursement_list_inkind_vs_cash_wording(self):
+        regs = [
+            {"internal_record_id": "b1", "functional_record_id": "RF-001", "record_name": "Alice A"},
+        ]
+        batch = json.dumps([{"beneficiary_id": "b1", "entitlement": 1}])
+
+        # COMMODITY queued
+        rows_q, _ = build_disbursement_list_rows(
+            registrants=regs,
+            batch_payloads=[batch],
+            measurement_unit="kit",
+            benefit_type="COMMODITY",
+            overall_dispatch_status="queued",
+        )
+        self.assertEqual(rows_q[0]["status_display"], "Queued (Overall only)")
+        self.assertEqual(
+            rows_q[0]["reason_note"],
+            "Pending warehouse/agency dispatch (per-person status unavailable)",
+        )
+
+        # COMMODITY sent
+        rows_s, counts_s = build_disbursement_list_rows(
+            registrants=regs,
+            batch_payloads=[batch],
+            measurement_unit="kit",
+            benefit_type="COMMODITY",
+            overall_dispatch_status="sent",
+        )
+        self.assertEqual(rows_s[0]["status_display"], "Dispatched to warehouse/agency")
+        self.assertIn("Dispatched to warehouse/agency", rows_s[0]["reason_note"])
+        self.assertEqual(counts_s["Dispatched to warehouse/agency"], 1)
+
+        # CASH_DIGITAL unchanged
+        cash_q, _ = build_disbursement_list_rows(
+            registrants=regs,
+            batch_payloads=[batch],
+            measurement_unit="UGX",
+            benefit_type="CASH_DIGITAL",
+            overall_dispatch_status="queued",
+        )
+        self.assertEqual(cash_q[0]["reason_note"], "Pending bank dispatch (per-person status unavailable)")
+
+        cash_s, _ = build_disbursement_list_rows(
+            registrants=regs,
+            batch_payloads=[batch],
+            measurement_unit="UGX",
+            benefit_type="CASH_DIGITAL",
+            overall_dispatch_status="sent",
+        )
+        self.assertEqual(cash_s[0]["status_display"], "Sent to bank (Overall only)")
+        self.assertEqual(
+            cash_s[0]["reason_note"],
+            "Envelope shipped to bank (per-person status unavailable)",
+        )
+
     def test_processing_scorecard(self):
         disb_failed = build_processing_scorecard(
             list_stage="disbursement",
