@@ -26,6 +26,8 @@ if [[ ! -f .env ]]; then
   exit 1
 fi
 
+"$ROOT_DIR/scripts/seed-uganda-master-data.sh"
+
 python3 - <<'PY'
 import json
 import urllib.request
