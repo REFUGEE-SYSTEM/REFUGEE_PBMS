@@ -104,6 +104,21 @@ class EnvelopeFundsHelperTests(unittest.TestCase):
         self.assertEqual(format_quantity_with_unit(1234.5, "UGX"), "1,234.50 UGX")
         self.assertEqual(format_quantity_with_unit(1000.004, ""), "1,000")
 
+    def test_summary_report_received_labels_clarified(self):
+        import os
+        import xml.etree.ElementTree as ET
+
+        xml_path = os.path.join(
+            os.path.dirname(__file__),
+            "..",
+            "views",
+            "disbursement_envelope_summary_report_ext.xml",
+        )
+        tree = ET.parse(xml_path)
+        strongs = [el.text for el in tree.findall(".//strong") if el.text]
+        self.assertIn("No. of Beneficiaries Received by Bridge (declared):", strongs)
+        self.assertIn("No. of Disbursements Received by Bridge (declared):", strongs)
+
 
 if __name__ == "__main__":
     unittest.main()
