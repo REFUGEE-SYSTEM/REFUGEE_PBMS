@@ -151,14 +151,15 @@ for mnemonic, desc, region in small_specs:
 
 # 3. Warehouses
 warehouse_specs = [
-    ("Nakivale Distribution Warehouse", "WH_NAKIVALE_001", "Western", "nakivale-wh@demo.refugee.local", "+256700000101"),
-    ("Bidibidi Distribution Warehouse", "WH_BIDIBIDI_001", "Northern", "bidibidi-wh@demo.refugee.local", "+256700000102"),
-    ("Rhino Camp Distribution Warehouse", "WH_RHINO_001", "Northern", "rhino-wh@demo.refugee.local", "+256700000103"),
-    ("Adjumani Distribution Warehouse", "WH_ADJUMANI_001", "Northern", "adjumani-wh@demo.refugee.local", "+256700000104"),
-    ("Kiryandongo Distribution Warehouse", "WH_KIRYANDONGO_001", "Western", "kiryandongo-wh@demo.refugee.local", "+256700000105"),
-    ("Kampala Central Warehouse", "WH_KAMPALA_001", "Central", "kampala-wh@demo.refugee.local", "+256700000106"),
+    ("Nakivale Distribution Warehouse", "WH_NAKIVALE_001", ["Western"], "nakivale-wh@demo.refugee.local", "+256700000101"),
+    ("Bidibidi Distribution Warehouse", "WH_BIDIBIDI_001", ["Northern"], "bidibidi-wh@demo.refugee.local", "+256700000102"),
+    ("Rhino Camp Distribution Warehouse", "WH_RHINO_001", ["Northern"], "rhino-wh@demo.refugee.local", "+256700000103"),
+    ("Adjumani Distribution Warehouse", "WH_ADJUMANI_001", ["Northern"], "adjumani-wh@demo.refugee.local", "+256700000104"),
+    ("Kiryandongo Distribution Warehouse", "WH_KIRYANDONGO_001", ["Western"], "kiryandongo-wh@demo.refugee.local", "+256700000105"),
+    ("Kampala Central Warehouse", "WH_KAMPALA_001", ["Central", "Eastern"], "kampala-wh@demo.refugee.local", "+256700000106"),
 ]
-for name, code, region, email, mobile in warehouse_specs:
+warehouse_ids = {}
+for name, code, regions, email, mobile in warehouse_specs:
     rid, status = upsert(
         "g2p.warehouse",
         ["|", ("warehouse_mnemonic", "=", code), ("name", "=", name)],
@@ -169,20 +170,22 @@ for name, code, region, email, mobile in warehouse_specs:
             "admin_name": "Demo Warehouse Admin",
             "admin_email": email,
             "admin_mobile": mobile,
-            "administrative_area_large_ids": [(6, 0, [large_ids[region]])],
+            "administrative_area_large_ids": [(6, 0, [large_ids[r] for r in regions])],
         },
         ["name", "warehouse_mnemonic", "is_sponsor_bank", "admin_name", "admin_email", "admin_mobile", "administrative_area_large_ids"],
     )
+    warehouse_ids[code] = rid
     print(f"[seed-uganda-master] Warehouse '{name}' ({code}) id={rid} ({status})")
 
-# 4. Agencies
+# 4. Agencies (ensure all 11 small areas are covered by at least one agency)
 agency_specs = [
-    ("Office of the Prime Minister - Refugee Desk (Demo)", "AG_OPM_UG_001", "NAKIVALE", "opm-refugee@demo.refugee.local", "+256700000201"),
-    ("UNHCR Uganda (Demo)", "AG_UNHCR_UG_001", "KYAKA_II", "unhcr-ug@demo.refugee.local", "+256700000202"),
-    ("WFP Uganda (Demo)", "AG_WFP_UG_001", "BIDI_BIDI", "wfp-ug@demo.refugee.local", "+256700000203"),
-    ("Uganda Red Cross Society (Demo)", "AG_URCS_UG_001", "RHINO_CAMP", "urcs-ug@demo.refugee.local", "+256700000204"),
+    ("Office of the Prime Minister - Refugee Desk (Demo)", "AG_OPM_UG_001", ["NAKIVALE", "BIDI_BIDI", "RHINO_CAMP", "IMVEPI", "PALABEK", "ADJUMANI"], "opm-refugee@demo.refugee.local", "+256700000201"),
+    ("UNHCR Uganda (Demo)", "AG_UNHCR_UG_001", ["KYAKA_II", "BIDI_BIDI", "RHINO_CAMP", "ADJUMANI", "KAMPALA"], "unhcr-ug@demo.refugee.local", "+256700000202"),
+    ("WFP Uganda (Demo)", "AG_WFP_UG_001", ["BIDI_BIDI", "NAKIVALE", "RWAMWANJA", "KYANGWALI", "KIRYANDONGO"], "wfp-ug@demo.refugee.local", "+256700000203"),
+    ("Uganda Red Cross Society (Demo)", "AG_URCS_UG_001", ["RHINO_CAMP", "RWAMWANJA", "KYANGWALI", "KIRYANDONGO", "KAMPALA"], "urcs-ug@demo.refugee.local", "+256700000204"),
 ]
-for name, code, area_code, email, mobile in agency_specs:
+agency_ids = {}
+for name, code, area_codes, email, mobile in agency_specs:
     rid, status = upsert(
         "g2p.agency",
         ["|", ("agency_mnemonic", "=", code), ("name", "=", name)],
@@ -192,11 +195,37 @@ for name, code, area_code, email, mobile in agency_specs:
             "admin_name": "Demo Agency Admin",
             "admin_email": email,
             "admin_mobile": mobile,
-            "administrative_area_small_ids": [(6, 0, [small_ids[area_code]])],
+            "administrative_area_small_ids": [(6, 0, [small_ids[a] for a in area_codes])],
         },
         ["name", "agency_mnemonic", "admin_name", "admin_email", "admin_mobile", "administrative_area_small_ids"],
     )
+    agency_ids[code] = rid
     print(f"[seed-uganda-master] Agency '{name}' ({code}) id={rid} ({status})")
+
+# 4b. Additive program/benefit-code links for RWCNSP (program_id=7, MATERNAL_KIT benefit_code_id=5)
+rwcnsp_prog = kw("g2p.program.definition", "search_read", [[("program_mnemonic", "ilike", "RWCNSP")], ["id"]])
+maternal_bc = kw("g2p.benefit.codes", "search_read", [[("benefit_mnemonic", "=", "MATERNAL_KIT")], ["id"]])
+if rwcnsp_prog and maternal_bc:
+    p_id = rwcnsp_prog[0]["id"]
+    bc_id = maternal_bc[0]["id"]
+    for wh_code in ("WH_NAKIVALE_001", "WH_BIDIBIDI_001", "WH_KAMPALA_001"):
+        wh_id = warehouse_ids[wh_code]
+        existing = kw("g2p.warehouse.program.benefit.codes", "search", [[("program_id", "=", p_id), ("benefit_code_id", "=", bc_id), ("warehouse_id", "=", wh_id)]])
+        if existing:
+            counts["skipped"] += 1
+        else:
+            kw("g2p.warehouse.program.benefit.codes", "create", [{"program_id": p_id, "benefit_code_id": bc_id, "warehouse_id": wh_id}])
+            counts["created"] += 1
+            print(f"[seed-uganda-master] Linked warehouse {wh_code} to program={p_id}, benefit_code={bc_id}")
+    for ag_code in ("AG_OPM_UG_001", "AG_UNHCR_UG_001", "AG_WFP_UG_001", "AG_URCS_UG_001"):
+        ag_id = agency_ids[ag_code]
+        existing = kw("g2p.agency.program.benefit.codes", "search", [[("program_id", "=", p_id), ("benefit_code_id", "=", bc_id), ("agency_id", "=", ag_id)]])
+        if existing:
+            counts["skipped"] += 1
+        else:
+            kw("g2p.agency.program.benefit.codes", "create", [{"program_id": p_id, "benefit_code_id": bc_id, "agency_id": ag_id}])
+            counts["created"] += 1
+            print(f"[seed-uganda-master] Linked agency {ag_code} to program={p_id}, benefit_code={bc_id}")
 
 # 5. Sponsor Banks
 bank_specs = [
