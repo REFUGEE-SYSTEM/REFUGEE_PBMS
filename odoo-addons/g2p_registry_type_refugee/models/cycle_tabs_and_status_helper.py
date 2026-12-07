@@ -405,13 +405,13 @@ def build_processing_scorecard(
 
     if any_failed:
         summary = f"{done_steps}/{total_steps} stages ({pct}%) — Failed"
-        bar_cls = "bg-danger"
+        ring_color = "#dc3545"
     elif done_steps == total_steps:
         summary = f"{done_steps}/{total_steps} stages (100%) — Complete"
-        bar_cls = "bg-success"
+        ring_color = "#198754"
     else:
         summary = f"{done_steps}/{total_steps} stages ({pct}%) — {int(beneficiary_count or 0)} beneficiaries"
-        bar_cls = "bg-warning"
+        ring_color = "#ffc107"
 
     friendly_err = _friendly_bg_error(
         eligibility_error, stage_norm, has_approved_enrolment=has_approved_enrolment
@@ -439,15 +439,24 @@ def build_processing_scorecard(
         if friendly_err and any_failed
         else ""
     )
+    ring_html = (
+        f"<div style='width:56px;height:56px;border-radius:50%;"
+        f"background:conic-gradient({ring_color} {pct}%, #dee2e6 0);"
+        f"display:flex;align-items:center;justify-content:center;flex-shrink:0;'>"
+        f"<div style='width:42px;height:42px;border-radius:50%;background:#ffffff;"
+        f"display:flex;align-items:center;justify-content:center;"
+        f"font-size:12px;font-weight:600;'>{pct}%</div></div>"
+    )
     html = (
         "<div class='g2p_processing_scorecard border rounded p-2 bg-light mt-1'>"
+        "<div class='d-flex align-items-center gap-3'>"
+        f"{ring_html}"
+        "<div class='flex-grow-1'>"
         "<div class='d-flex justify-content-between align-items-center small fw-semibold mb-1'>"
         f"<span>Processing Scorecard</span><span>{escape(summary)}</span></div>"
-        "<div class='progress mb-2' style='height: 7px;'>"
-        f"<div class='progress-bar {bar_cls}' role='progressbar' style='width: {pct}%;'></div></div>"
         f"<div>{''.join(chips_html)}</div>"
         f"{err_html}"
-        "</div>"
+        "</div></div></div>"
     )
     return {
         "percentage": pct,

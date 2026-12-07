@@ -159,3 +159,8 @@
 .o_form_view .o_form_sheet_bg {
     max-width: none;
 }
+
+// Hide the empty search-bar dropdown toggler in Approvals tabs.
+.g2p_approvals_summary_bar ~ .g2p-tab-content .o_cp_searchview {
+    display: none !important;
+}

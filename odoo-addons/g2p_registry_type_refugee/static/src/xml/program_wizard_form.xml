@@ -120,20 +120,15 @@
                         Rejected: <t t-esc="approvalStats.rejected"/>
                     </span>
                 </div>
-                <div t-if="state.activeTab === 'history'" class="d-flex flex-wrap align-items-center gap-1">
-                    <span class="small text-muted me-1">Filter:</span>
-                    <button type="button"
-                            t-attf-class="btn btn-sm #{historyState.statusFilter === 'all' ? 'btn-primary' : 'btn-outline-secondary'}"
-                            t-on-click="() => this.setHistoryStatusFilter('all')">All Decisions</button>
-                    <button type="button"
-                            t-attf-class="btn btn-sm #{historyState.statusFilter === 'APPROVED' ? 'btn-success' : 'btn-outline-success'}"
-                            t-on-click="() => this.setHistoryStatusFilter('APPROVED')">Approved</button>
-                    <button type="button"
-                            t-attf-class="btn btn-sm #{historyState.statusFilter === 'REJECTED' ? 'btn-danger' : 'btn-outline-danger'}"
-                            t-on-click="() => this.setHistoryStatusFilter('REJECTED')">Rejected</button>
-                    <button type="button"
-                            t-attf-class="btn btn-sm #{historyState.statusFilter === 'PENDING' ? 'btn-warning' : 'btn-outline-warning'}"
-                            t-on-click="() => this.setHistoryStatusFilter('PENDING')">Pending Stages</button>
+                <div t-if="state.activeTab === 'history'" class="d-flex align-items-center gap-2">
+                    <span class="small text-muted">Filter:</span>
+                    <select class="form-select form-select-sm w-auto"
+                            t-on-change="(ev) => this.setHistoryStatusFilter(ev.target.value)">
+                        <option value="all" t-att-selected="historyState.statusFilter === 'all'">All Decisions</option>
+                        <option value="APPROVED" t-att-selected="historyState.statusFilter === 'APPROVED'">Approved</option>
+                        <option value="REJECTED" t-att-selected="historyState.statusFilter === 'REJECTED'">Rejected</option>
+                        <option value="PENDING" t-att-selected="historyState.statusFilter === 'PENDING'">Pending Stages</option>
+                    </select>
                 </div>
             </div>
         </xpath>
