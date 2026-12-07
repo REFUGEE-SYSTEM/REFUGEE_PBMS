@@ -52,6 +52,21 @@ class CashBankConfigTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_parsed_config("ACCOUNT=1000000001", "EXAMPLE-BANK")
 
+    def test_fix_script_target_info_has_no_asterisks_and_matches_default_config(self):
+        import pathlib
+
+        script_text = (
+            pathlib.Path(__file__).resolve().parents[1] / "scripts" / "fix-cash-bank-config.sh"
+        ).read_text()
+        m = re.search(r'TARGET_INFO\s*=\s*"([^"]+)"', script_text)
+        self.assertIsNotNone(m)
+        info = m.group(1)
+        self.assertNotIn("*", info)
+        parsed = validate_parsed_config(info, "EXAMPLE-BANK")
+        self.assertTrue(parsed["program_account_number"].endswith("0001"))
+        self.assertEqual(parsed["program_account_branch_code"], "MAIN")
+        self.assertEqual(parsed["program_account_type"], "CHECKING")
+
 
 if __name__ == "__main__":
     unittest.main()
