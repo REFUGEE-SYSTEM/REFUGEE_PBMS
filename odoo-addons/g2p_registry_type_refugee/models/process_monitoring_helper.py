@@ -196,6 +196,84 @@ def assert_no_pii_in_payload(obj: Any, path: str = "") -> None:
             assert_no_pii_in_payload(item, f"{path}[{idx}]")
 
 
+_STAGE_STUCK_THRESHOLDS_SEC: Dict[str, int] = {
+    "account_lookup": 180,        # measured ~2.5s
+    "funds_check": 180,           # measured ~5s
+    "funds_block": 180,           # measured ~5s
+    "dispatch": 300,              # measured ~10s
+    "bank_response": 600,         # measured ~10s + statement callback
+    "geo_resolution": 300,        # measured ~2-5s
+    "warehouse_allocation": 300,  # measured ~2-5s
+    "agency_allocation": 300,     # measured ~2-5s
+}
+_ZERO_ATTEMPT_IN_PROGRESS_SEC = 120
+_IN_PROGRESS_STATUSES = {"CHECK_IN_PROGRESS", "BLOCK_IN_PROGRESS", "PROCESSING", "IN_PROGRESS"}
+_NON_FINAL_STATUSES = _IN_PROGRESS_STATUSES | {"PENDING", "PENDING_CHECK", "PENDING_BLOCK"}
+
+
+def _fmt_duration_words(seconds: Optional[float]) -> str:
+    if seconds is None:
+        return "some time"
+    sec = max(0, int(round(seconds)))
+    if sec < 60:
+        return f"{sec} seconds"
+    mins = sec // 60
+    if mins < 60:
+        return f"{mins} minute" if mins == 1 else f"{mins} minutes"
+    hrs = mins // 60
+    rem_mins = mins % 60
+    if rem_mins == 0:
+        return f"{hrs} hour" if hrs == 1 else f"{hrs} hours"
+    return f"{hrs}h {rem_mins}m"
+
+
+def _evaluate_stage_stuck(
+    stage_key: str,
+    stage_label: str,
+    stage_data: Optional[Dict[str, Any]],
+    tz_name: str,
+    now: Optional[datetime] = None,
+) -> Tuple[bool, str]:
+    """Return (is_stuck, plain_reason) when a stage exceeds stuck thresholds."""
+    if not stage_data:
+        return False, ""
+    status = str(stage_data.get("status") or "").upper()
+    if status not in _NON_FINAL_STATUSES:
+        return False, ""
+    attempts = int(stage_data.get("attempts") or 0)
+    age_sec = stage_data.get("age_seconds")
+    if age_sec is None and stage_data.get("timestamp"):
+        dt = _parse_dt(str(stage_data.get("timestamp")))
+        if dt is not None:
+            ref_now = now or datetime.now(timezone.utc)
+            if ref_now.tzinfo is None:
+                ref_now = ref_now.replace(tzinfo=timezone.utc)
+            age_sec = max(0.0, (ref_now - dt).total_seconds())
+    if age_sec is None:
+        return False, ""
+    age_val = float(age_sec)
+    started_at = format_short_time(stage_data.get("timestamp"), tz_name) if stage_data.get("timestamp") else ""
+    started_clause = f" started at {started_at} but" if started_at and started_at != "-" else ""
+
+    if status in _IN_PROGRESS_STATUSES and attempts == 0 and age_val > _ZERO_ATTEMPT_IN_PROGRESS_SEC:
+        dur = _fmt_duration_words(age_val)
+        return (
+            True,
+            f"The {stage_label}{started_clause} has not completed (0 attempts after {dur}). "
+            "It may have failed before reaching the partner system. Please contact IT support.",
+        )
+
+    threshold = _STAGE_STUCK_THRESHOLDS_SEC.get(stage_key, 300)
+    if age_val > threshold:
+        dur = _fmt_duration_words(age_val)
+        return (
+            True,
+            f"The {stage_label}{started_clause} has been waiting for {dur} without finishing. "
+            "Please contact IT support.",
+        )
+    return False, ""
+
+
 def _status_tone(status: str) -> str:
     return {
         "Done": "success",
@@ -419,25 +497,78 @@ def build_monitoring_payload(
     bms = bridge_monitoring_summary or {}
 
     if not is_inkind:
-        shipped_total = sum(int(s.get("number_of_disbursements_shipped") or 0) for s in bridge_statuses) if bridge_ok else 0
-        reconciled_total = sum(int(s.get("number_of_disbursements_reconciled") or 0) for s in bridge_statuses) if bridge_ok else 0
-        reversed_total = sum(int(s.get("number_of_disbursements_reversed") or 0) for s in bridge_statuses) if bridge_ok else 0
-        avail_vals = [str(s.get("funds_available_with_bank") or "") for s in bridge_statuses] if bridge_ok else []
-        blocked_vals = [str(s.get("funds_blocked_with_bank") or "") for s in bridge_statuses] if bridge_ok else []
-        avail_ts = next((s.get("funds_available_latest_timestamp") for s in bridge_statuses if s.get("funds_available_latest_timestamp")), None)
-        blocked_ts = next((s.get("funds_blocked_latest_timestamp") for s in bridge_statuses if s.get("funds_blocked_latest_timestamp")), None)
+        cash_stages = bms.get("cash_stages") or {}
+        spar_lookup = bms.get("spar_lookup") or {}
+        acct_stage = cash_stages.get("account_lookup") or {}
+        fc_stage = cash_stages.get("funds_check") or {}
+        fb_stage = cash_stages.get("funds_block") or {}
+        disp_stage = cash_stages.get("dispatch") or {}
+        bank_resp = cash_stages.get("bank_response") or {}
 
-        if bridge_unavailable_reason:
+        has_feed = bool(cash_stages) or bool(bridge_statuses)
+        shipped_total = (
+            int(bank_resp["shipped_count"])
+            if "shipped_count" in bank_resp
+            else (sum(int(s.get("number_of_disbursements_shipped") or 0) for s in bridge_statuses) if bridge_ok else 0)
+        )
+        stmt_matched_cnt = (
+            int(bank_resp["reconciled_with_statement_count"])
+            if "reconciled_with_statement_count" in bank_resp
+            else (sum(int(s.get("number_of_disbursements_reconciled") or 0) for s in bridge_statuses) if bridge_ok else 0)
+        )
+        stmt_matched_amt = float(bank_resp.get("reconciled_with_statement_amount") or 0.0)
+        zero_recon_cnt = int(bank_resp.get("reconciled_zero_quantity_count") or 0)
+        reversed_total = (
+            int(bank_resp["reversed_count"])
+            if "reversed_count" in bank_resp
+            else (sum(int(s.get("number_of_disbursements_reversed") or 0) for s in bridge_statuses) if bridge_ok else 0)
+        )
+        avail_vals = (
+            [str(fc_stage.get("status") or "")]
+            if fc_stage.get("status")
+            else ([str(s.get("funds_available_with_bank") or "") for s in bridge_statuses] if bridge_ok else [])
+        )
+        blocked_vals = (
+            [str(fb_stage.get("status") or "")]
+            if fb_stage.get("status")
+            else ([str(s.get("funds_blocked_with_bank") or "") for s in bridge_statuses] if bridge_ok else [])
+        )
+        avail_ts = fc_stage.get("timestamp") or next(
+            (s.get("funds_available_latest_timestamp") for s in bridge_statuses if s.get("funds_available_latest_timestamp")), None
+        )
+        blocked_ts = fb_stage.get("timestamp") or next(
+            (s.get("funds_blocked_latest_timestamp") for s in bridge_statuses if s.get("funds_blocked_latest_timestamp")), None
+        )
+        disp_ts = disp_stage.get("timestamp") or blocked_ts
+        stmt_ts = bank_resp.get("latest_statement_timestamp") or disp_ts
+
+        for cat, cnt in (bms.get("failure_categories") or {}).items():
+            failed_by_category[cat] = failed_by_category.get(cat, 0) + int(cnt or 0)
+
+        s3_stuck_msg = ""
+        s4_stuck_msg = ""
+        s5_stuck_msg = ""
+        s6_stuck_msg = ""
+
+        if bridge_unavailable_reason or (envelopes and not has_feed):
             s3_status = s4_status = s5_status = s6_status = "Not available right now"
+            unavail_msg = bridge_unavailable_reason or "Bridge monitoring feed could not be reached right now."
         else:
+            unavail_msg = ""
             for s in bridge_statuses:
                 for ek, sk in (("funds_available_latest_error_code", "bank"), ("funds_blocked_latest_error_code", "bank")):
                     cat = classify_monitoring_failure(s.get(ek), sk)
-                    if cat:
+                    if cat and cat not in failed_by_category:
                         failed_by_category[cat] = failed_by_category.get(cat, 0) + 1
 
-            # Step 3: SPAR
-            if bms.get("fa_resolution_status") == "PROCESSED" or any(v == "FUNDS_AVAILABLE" for v in avail_vals) or shipped_total > 0:
+            # Step 3: SPAR account lookup
+            acct_st = str(acct_stage.get("status") or "").upper()
+            s3_stuck, s3_stuck_msg = _evaluate_stage_stuck("account_lookup", "beneficiary account lookup", acct_stage, tz_name, now=now)
+            if s3_stuck or "FAIL" in acct_st or "ERROR" in acct_st or acct_stage.get("latest_error_code"):
+                s3_status = "Needs attention"
+                if not s3_stuck_msg:
+                    s3_stuck_msg = "Beneficiary account lookup reported an error. Please contact IT support."
+            elif acct_st == "PROCESSED" or any(v == "FUNDS_AVAILABLE" for v in avail_vals) or shipped_total > 0:
                 s3_status = "Done"
             elif s2_status == "Done":
                 s3_status = "Waiting for confirmation"
@@ -445,17 +576,26 @@ def build_monitoring_payload(
                 s3_status = "Not started"
 
             # Step 4: Funds checked and reserved
-            if any("ERROR" in v or "FAILED" in v for v in avail_vals + blocked_vals):
+            fc_stuck, fc_stuck_msg = _evaluate_stage_stuck("funds_check", "bank funds check", fc_stage, tz_name, now=now)
+            fb_stuck, fb_stuck_msg = _evaluate_stage_stuck("funds_block", "bank funds reservation", fb_stage, tz_name, now=now)
+            if fc_stuck or fb_stuck or any("ERROR" in v or "FAILED" in v for v in avail_vals + blocked_vals) or fc_stage.get("latest_error_code") or fb_stage.get("latest_error_code"):
                 s4_status = "Needs attention"
+                s4_stuck_msg = fc_stuck_msg or fb_stuck_msg or "The sponsor bank check reported a problem. Please contact IT support."
             elif any(v == "FUNDS_BLOCK_SUCCESS" for v in blocked_vals):
                 s4_status = "Done"
-            elif any(v == "FUNDS_AVAILABLE" for v in avail_vals) or any(v == "PENDING_CHECK" for v in avail_vals + blocked_vals):
+            elif any(v in ("FUNDS_AVAILABLE", "PENDING_CHECK", "CHECK_IN_PROGRESS", "PENDING_BLOCK", "BLOCK_IN_PROGRESS") for v in avail_vals + blocked_vals):
                 s4_status = "Waiting for confirmation"
             else:
                 s4_status = "Not started"
 
             # Step 5: Payment sent to bank
-            if shipped_total > 0:
+            disp_st = str(disp_stage.get("status") or "").upper()
+            s5_stuck, s5_stuck_msg = _evaluate_stage_stuck("dispatch", "bank payment dispatch", disp_stage, tz_name, now=now)
+            if s5_stuck or "FAIL" in disp_st or "ERROR" in disp_st or disp_stage.get("latest_error_code"):
+                s5_status = "Needs attention"
+                if not s5_stuck_msg:
+                    s5_stuck_msg = "Dispatching payments to the bank reported an error. Please contact IT support."
+            elif disp_st == "PROCESSED" or shipped_total > 0:
                 s5_status = "Done"
             elif s4_status == "Done":
                 s5_status = "Waiting for confirmation"
@@ -463,22 +603,43 @@ def build_monitoring_payload(
                 s5_status = "Not started"
 
             # Step 6: Bank statement matched
+            resp_age = bank_resp.get("latest_statement_age_seconds")
             if reversed_total > 0:
                 s6_status = "Needs attention"
-            elif reconciled_total > 0:
+                s6_stuck_msg = f"{_fmt_int(reversed_total)} payment(s) were reversed by the bank. Please contact IT support."
+            elif stmt_matched_cnt > 0 or int(bank_resp.get("statement_count") or 0) > 0:
                 s6_status = "Done"
             elif s5_status == "Done":
-                s6_status = "Waiting for confirmation"
+                if disp_stage.get("age_seconds") is not None and float(disp_stage["age_seconds"]) > _STAGE_STUCK_THRESHOLDS_SEC["bank_response"]:
+                    s6_status = "Needs attention"
+                    s6_stuck_msg = (
+                        f"Payments were sent {_fmt_duration_words(disp_stage['age_seconds'])} ago, "
+                        "but no bank statement has been matched yet. Please contact IT support."
+                    )
+                else:
+                    s6_status = "Waiting for confirmation"
             else:
                 s6_status = "Not started"
 
-        fa_resolved_cnt = bms.get("fa_resolved_count")
-        fa_val = (
-            f"{_fmt_int(fa_resolved_cnt)} of {_fmt_int(declared_ben)} beneficiaries have a registered account"
-            if fa_resolved_cnt is not None
-            else "Not available right now - needs the Bridge monitoring feed"
-        )
-        spar_ts = bms.get("fa_resolution_timestamp") or avail_ts
+        ent_tot = int(spar_lookup.get("entitled_total") if "entitled_total" in spar_lookup else entitled_count)
+        ent_res = spar_lookup.get("entitled_resolved")
+        ent_unres = spar_lookup.get("entitled_unresolved")
+        zero_tot = int(spar_lookup.get("zero_quantity_total") if "zero_quantity_total" in spar_lookup else not_entitled_count)
+        if ent_res is not None and ent_unres is not None:
+            if int(ent_unres) > 0:
+                spar_sentence = (
+                    f"{_fmt_int(ent_res)} of {_fmt_int(ent_tot)} entitled people have a registered bank account; "
+                    f"{_fmt_int(ent_unres)} do not and will not be paid."
+                )
+            else:
+                spar_sentence = f"{_fmt_int(ent_res)} of {_fmt_int(ent_tot)} entitled people have a registered bank account."
+            fa_key_nums = f"{_fmt_int(ent_res)} of {_fmt_int(ent_tot)} entitled accounts found"
+        else:
+            spar_sentence = "Not available right now - needs the Bridge monitoring feed."
+            fa_key_nums = "Not available right now"
+
+        spar_ts = acct_stage.get("timestamp") or avail_ts
+        acct_attempts = int(acct_stage.get("attempts") or 0)
 
         steps.append(
             {
@@ -489,33 +650,60 @@ def build_monitoring_payload(
                 "status": s3_status,
                 "tone": _status_tone(s3_status),
                 "summary": (
-                    "Bridge completed beneficiary account lookup through SPAR."
-                    if s3_status == "Done"
-                    else ("SPAR lookup details are not available right now." if s3_status == "Not available right now" else "Waiting for SPAR to confirm beneficiary payment accounts.")
+                    s3_stuck_msg
+                    if s3_status == "Needs attention"
+                    else (
+                        spar_sentence
+                        if s3_status == "Done"
+                        else (unavail_msg or "SPAR lookup details are not available right now." if s3_status == "Not available right now" else "Waiting for SPAR to confirm beneficiary payment accounts.")
+                    )
                 ),
-                "key_numbers": f"{_fmt_int(fa_resolved_cnt)} accounts resolved" if fa_resolved_cnt is not None else "Needs Bridge monitoring feed",
-                "time_display": f"Completed {format_local_time(spar_ts, tz_name, now=now)}" if s3_status == "Done" and spar_ts else "Not available right now",
-                "next_hint": "" if s3_status == "Done" else (bridge_unavailable_reason or "Waiting for SPAR account resolution."),
-                "why_it_matters": "",
+                "key_numbers": fa_key_nums if s3_status != "Not available right now" else "Not available right now",
+                "time_display": (
+                    f"Completed {format_local_time(spar_ts, tz_name, now=now)}"
+                    if s3_status == "Done" and spar_ts
+                    else ("Not available right now" if s3_status == "Not available right now" else s3_status)
+                ),
+                "next_hint": "" if s3_status == "Done" else (s3_stuck_msg or unavail_msg or "Waiting for SPAR account resolution."),
+                "why_it_matters": (
+                    f"{_fmt_int(zero_tot)} people on the list had nothing to pay (0 {unit})."
+                    if zero_tot > 0 and s3_status == "Done"
+                    else ""
+                ),
                 "received_rows": [
-                    {"info": "People to look up", "meaning": "Beneficiaries checked in SPAR", "value": f"{_fmt_int(declared_ben)} people"},
-                    {"info": "Personal identifiers", "meaning": "Registry ID sent to SPAR (hidden for privacy)", "value": f"{_fmt_int(declared_ben)} of {_fmt_int(declared_ben)} provided"},
+                    {"info": "People entitled", "meaning": "People due a payment checked in SPAR", "value": f"{_fmt_int(ent_tot)} people"},
+                    {"info": "People with nothing to pay", "meaning": "People on the list with 0 entitlement", "value": f"{_fmt_int(zero_tot)} people"},
                 ],
                 "sent_rows": [
-                    {"info": "Bank account", "meaning": "Where the payment goes (completeness only)", "value": fa_val},
+                    {"info": "Bank accounts found", "meaning": "Entitled people with a registered account", "value": spar_sentence},
+                    {"info": "Lookup attempts", "meaning": "Number of times Bridge checked SPAR", "value": f"{_fmt_int(acct_attempts)}"},
                 ],
                 "timeline": [
-                    f"{format_short_time(spar_ts, tz_name)} - SPAR account lookup completed." if s3_status == "Done" else "Waiting for SPAR account lookup.",
+                    f"{format_short_time(spar_ts, tz_name)} - {spar_sentence}" if s3_status == "Done" else (s3_stuck_msg or "Waiting for SPAR account lookup."),
                 ],
-                "technical": {"endpoint": "POST /mapper/resolve", "table": "disbursement_batch_control.fa_resolution_status"},
+                "technical": {
+                    "endpoint": "POST /get_disbursement_monitoring_summary",
+                    "table": "disbursement_batch_control.fa_resolution_status",
+                    "error_code": acct_stage.get("latest_error_code") or "none",
+                },
             }
         )
 
         sb = sponsor_bank_info or {}
         bank_name = str(sb.get("bank_name") or "Configured sponsor bank")
         bank_acct = mask_account_number(sb.get("account_number"))
-        funds_avail_words = "Available" if "FUNDS_AVAILABLE" in avail_vals else ("Waiting" if "PENDING_CHECK" in avail_vals else "Not available right now")
-        funds_block_words = "Reserved at bank" if "FUNDS_BLOCK_SUCCESS" in blocked_vals else ("Waiting" if "PENDING_CHECK" in blocked_vals else "Not available right now")
+        funds_avail_words = (
+            "Available" if "FUNDS_AVAILABLE" in avail_vals
+            else ("Needs attention" if s4_status == "Needs attention" and (fc_stuck_msg or fc_stage.get("latest_error_code"))
+                  else ("Not available right now" if s4_status == "Not available right now" else "Waiting"))
+        )
+        funds_block_words = (
+            "Reserved at bank" if "FUNDS_BLOCK_SUCCESS" in blocked_vals
+            else ("Needs attention" if s4_status == "Needs attention" and (fb_stuck_msg or fb_stage.get("latest_error_code"))
+                  else ("Not available right now" if s4_status == "Not available right now" else "Waiting"))
+        )
+        fc_attempts = int(fc_stage.get("attempts") or 0)
+        fb_attempts = int(fb_stage.get("attempts") or 0)
 
         steps.append(
             {
@@ -526,13 +714,25 @@ def build_monitoring_payload(
                 "status": s4_status,
                 "tone": _status_tone(s4_status),
                 "summary": (
-                    f"Sponsor bank confirmed funds are available and reserved {qty_display} for this cycle."
-                    if s4_status == "Done"
-                    else ("Bank check details are not available right now." if s4_status == "Not available right now" else "Waiting for the sponsor bank to confirm and reserve funds.")
+                    s4_stuck_msg
+                    if s4_status == "Needs attention"
+                    else (
+                        f"Sponsor bank confirmed funds are available and reserved {qty_display} for this cycle."
+                        if s4_status == "Done"
+                        else (unavail_msg or "Bank check details are not available right now." if s4_status == "Not available right now" else "Waiting for the sponsor bank to confirm and reserve funds.")
+                    )
                 ),
-                "key_numbers": f"{funds_block_words} · {qty_display}",
-                "time_display": f"Completed {format_local_time(blocked_ts or avail_ts, tz_name, now=now)}" if s4_status == "Done" else "Waiting for confirmation",
-                "next_hint": "" if s4_status == "Done" else (bridge_unavailable_reason or "Waiting for sponsor bank funds reservation."),
+                "key_numbers": (
+                    "Not available right now"
+                    if s4_status == "Not available right now"
+                    else f"{funds_block_words} · {qty_display}"
+                ),
+                "time_display": (
+                    f"Completed {format_local_time(blocked_ts or avail_ts, tz_name, now=now)}"
+                    if s4_status == "Done"
+                    else ("Not available right now" if s4_status == "Not available right now" else s4_status)
+                ),
+                "next_hint": "" if s4_status == "Done" else (s4_stuck_msg or unavail_msg or "Waiting for sponsor bank funds reservation."),
                 "why_it_matters": "",
                 "bank_card": {"bank_name": bank_name, "masked_account": bank_acct, "currency": unit},
                 "received_rows": [
@@ -541,17 +741,22 @@ def build_monitoring_payload(
                     {"info": "Amount requested", "meaning": "Total funds needed for entitled people", "value": qty_display},
                 ],
                 "sent_rows": [
-                    {"info": "Funds available check", "meaning": "Whether the treasury account has enough balance", "value": funds_avail_words},
-                    {"info": "Funds reserved at the bank", "meaning": "Whether the funds are locked for this cycle", "value": funds_block_words},
+                    {"info": "Funds available check", "meaning": "Whether the treasury account has enough balance", "value": f"{funds_avail_words} ({_fmt_int(fc_attempts)} attempts)"},
+                    {"info": "Funds reserved at the bank", "meaning": "Whether the funds are locked for this cycle", "value": f"{funds_block_words} ({_fmt_int(fb_attempts)} attempts)"},
                 ],
                 "timeline": [
-                    f"{format_short_time(avail_ts, tz_name)} - Bank confirmed funds are available.",
-                    f"{format_short_time(blocked_ts, tz_name)} - Bank reserved funds for dispatch.",
+                    f"{format_short_time(avail_ts, tz_name)} - Funds check: {funds_avail_words}.",
+                    f"{format_short_time(blocked_ts, tz_name)} - Funds reservation: {funds_block_words}.",
                 ],
-                "technical": {"endpoints": "POST /check_funds, POST /block_funds"},
+                "technical": {
+                    "endpoints": "POST /check_funds, POST /block_funds",
+                    "funds_check_error": fc_stage.get("latest_error_code") or "none",
+                    "funds_block_error": fb_stage.get("latest_error_code") or "none",
+                },
             }
         )
 
+        disp_attempts = int(disp_stage.get("attempts") or 0)
         steps.append(
             {
                 "number": 5,
@@ -561,28 +766,52 @@ def build_monitoring_payload(
                 "status": s5_status,
                 "tone": _status_tone(s5_status),
                 "summary": (
-                    f"{_fmt_int(shipped_total)} payments were sent to {bank_name}."
-                    if s5_status == "Done"
-                    else "Waiting for payments to be dispatched to the sponsor bank."
+                    s5_stuck_msg
+                    if s5_status == "Needs attention"
+                    else (
+                        f"{_fmt_int(shipped_total)} payments were sent to {bank_name}."
+                        if s5_status == "Done"
+                        else (unavail_msg or "Bank dispatch details are not available right now." if s5_status == "Not available right now" else "Waiting for payments to be dispatched to the sponsor bank.")
+                    )
                 ),
-                "key_numbers": f"{_fmt_int(shipped_total)} payments sent",
-                "time_display": f"Completed {format_local_time(blocked_ts, tz_name, now=now)}" if s5_status == "Done" else "Waiting for confirmation",
-                "next_hint": "" if s5_status == "Done" else "Waiting for Bridge to dispatch payments to the bank.",
+                "key_numbers": (
+                    "Not available right now"
+                    if s5_status == "Not available right now"
+                    else f"{_fmt_int(shipped_total)} payments sent"
+                ),
+                "time_display": (
+                    f"Completed {format_local_time(disp_ts, tz_name, now=now)}"
+                    if s5_status == "Done" and disp_ts
+                    else ("Not available right now" if s5_status == "Not available right now" else s5_status)
+                ),
+                "next_hint": "" if s5_status == "Done" else (s5_stuck_msg or unavail_msg or "Waiting for Bridge to dispatch payments to the bank."),
                 "why_it_matters": "",
                 "received_rows": [
-                    {"info": "People entitled", "meaning": "People due to receive a payment", "value": f"{_fmt_int(entitled_count)} people"},
+                    {"info": "People entitled with accounts", "meaning": "People ready for bank transfer", "value": f"{_fmt_int(ent_res if ent_res is not None else entitled_count)} people"},
                     {"info": "Reserved funds", "meaning": "Amount locked for transfer", "value": qty_display},
                 ],
                 "sent_rows": [
-                    {"info": "Payments sent", "meaning": "Transfer instructions accepted by the bank", "value": f"{_fmt_int(shipped_total)} payments"},
+                    {"info": "Payments sent", "meaning": "Transfer instructions accepted by the bank", "value": f"{_fmt_int(shipped_total)} payments ({_fmt_int(disp_attempts)} dispatch attempts)"},
                 ],
                 "timeline": [
-                    f"{format_short_time(blocked_ts, tz_name)} - {_fmt_int(shipped_total)} payments dispatched to {bank_name}.",
+                    f"{format_short_time(disp_ts, tz_name)} - {_fmt_int(shipped_total)} payments dispatched to {bank_name}."
+                    if s5_status == "Done"
+                    else (s5_stuck_msg or "Waiting for bank dispatch."),
                 ],
-                "technical": {"endpoint": "POST /initiate_payment"},
+                "technical": {
+                    "endpoint": "POST /initiate_payment",
+                    "dispatch_error": disp_stage.get("latest_error_code") or "none",
+                },
             }
         )
 
+        stmt_amt_display = _fmt_amount(stmt_matched_amt, unit) if stmt_matched_amt else qty_display
+        zero_note = (
+            f" Separately, {_fmt_int(zero_tot)} people had nothing to pay"
+            + (f" ({_fmt_int(zero_recon_cnt)} zero-amount records closed without a bank transfer)." if zero_recon_cnt > 0 else ".")
+            if zero_tot > 0 or zero_recon_cnt > 0
+            else ""
+        )
         steps.append(
             {
                 "number": 6,
@@ -592,37 +821,57 @@ def build_monitoring_payload(
                 "status": s6_status,
                 "tone": _status_tone(s6_status),
                 "summary": (
-                    f"Bank statement matched {_fmt_int(reconciled_total)} settled payments ({_fmt_int(reversed_total)} reversed)."
-                    if s6_status in ("Done", "Needs attention")
-                    else "Waiting for the bank statement to confirm settled payments."
+                    s6_stuck_msg
+                    if s6_status == "Needs attention" and reversed_total == 0
+                    else (
+                        f"{_fmt_int(stmt_matched_cnt)} payments matched on the bank statement ({stmt_amt_display}); {_fmt_int(reversed_total)} reversed.{zero_note}"
+                        if s6_status in ("Done", "Needs attention")
+                        else (unavail_msg or "Bank statement details are not available right now." if s6_status == "Not available right now" else "Waiting for the bank statement to confirm settled payments.")
+                    )
                 ),
-                "key_numbers": f"{_fmt_int(reconciled_total)} matched · {_fmt_int(reversed_total)} reversed",
-                "time_display": f"Completed {format_local_time(blocked_ts, tz_name, now=now)}" if s6_status == "Done" else "Waiting for confirmation",
-                "next_hint": "" if s6_status == "Done" else "Waiting for MT940 bank statement from the bank.",
+                "key_numbers": (
+                    "Not available right now"
+                    if s6_status == "Not available right now"
+                    else f"{_fmt_int(stmt_matched_cnt)} matched on statement · {_fmt_int(reversed_total)} reversed"
+                ),
+                "time_display": (
+                    f"Completed {format_local_time(stmt_ts, tz_name, now=now)}"
+                    if s6_status == "Done" and stmt_ts
+                    else ("Not available right now" if s6_status == "Not available right now" else s6_status)
+                ),
+                "next_hint": "" if s6_status == "Done" else (s6_stuck_msg or unavail_msg or "Waiting for MT940 bank statement from the bank."),
                 "why_it_matters": (
-                    "The bank statement count can differ from 'Payments sent' when multiple ledger lines or zero-amount entries are settled."
-                    if reconciled_total > shipped_total
+                    f"{_fmt_int(zero_tot)} people on the list had nothing to pay and are tracked separately from bank statement transfers."
+                    if zero_tot > 0
                     else ""
                 ),
                 "received_rows": [
                     {"info": "Payments sent", "meaning": "Transfers submitted to the bank", "value": f"{_fmt_int(shipped_total)} payments"},
                 ],
                 "sent_rows": [
-                    {"info": "Bank statement matched", "meaning": "Confirmed settled transfers", "value": f"{_fmt_int(reconciled_total)} payments"},
+                    {"info": "Payments matched on statement", "meaning": "Paid transfers confirmed on the bank statement", "value": f"{_fmt_int(stmt_matched_cnt)} payments ({stmt_amt_display})"},
+                    {"info": "People with nothing to pay", "meaning": "Zero-amount records closed without bank transfer", "value": f"{_fmt_int(zero_tot)} people ({_fmt_int(zero_recon_cnt)} closed)"},
                     {"info": "Reversed payments", "meaning": "Transfers returned by the bank", "value": f"{_fmt_int(reversed_total)} payments"},
                 ],
                 "timeline": [
-                    f"{format_short_time(blocked_ts, tz_name)} - Bank statement matched {_fmt_int(reconciled_total)} payments.",
+                    f"{format_short_time(stmt_ts, tz_name)} - {_fmt_int(stmt_matched_cnt)} payments matched on the bank statement."
+                    if s6_status == "Done"
+                    else (s6_stuck_msg or "Waiting for bank statement."),
                 ],
-                "technical": {"endpoint": "POST /account_statement, POST /get_disbursement_envelope_status"},
+                "technical": {"endpoint": "POST /account_statement, POST /get_disbursement_monitoring_summary"},
             }
         )
 
         end_sentences = [
             f"This cash cycle ({cycle_name}) covers {_fmt_int(registrants_count)} people on the list, of whom {_fmt_int(entitled_count)} are entitled to {qty_display} in total.",
             f"PBMS sent 1 envelope covering {_fmt_int(declared_ben)} people to the Bridge.",
+            (
+                f"{_fmt_int(ent_res)} of {_fmt_int(ent_tot)} entitled people had a registered bank account."
+                if ent_res is not None
+                else "Account lookup counts are not available right now."
+            ),
             f"The sponsor bank ({bank_name}) confirmed funds and {_fmt_int(shipped_total)} payments were sent.",
-            f"{_fmt_int(reconciled_total)} payments have been matched on the bank statement, with {_fmt_int(reversed_total)} reversed.",
+            f"{_fmt_int(stmt_matched_cnt)} payments have been matched on the bank statement, with {_fmt_int(reversed_total)} reversed.{zero_note}",
             (
                 "No failures were reported."
                 if not failed_by_category
@@ -631,11 +880,33 @@ def build_monitoring_payload(
         ]
     else:
         # IN-KIND (7 steps)
+        ik = bms.get("in_kind_stages") or {}
+        ik_areas = ik.get("areas") or []
         geos: List[Dict[str, Any]] = []
-        for s in bridge_statuses:
-            geos.extend(s.get("disbursement_batch_control_geos") or [])
-        wh_alloc = sum(int(s.get("no_of_warehouses_allocated") or 0) for s in bridge_statuses) if bridge_ok else 0
-        ag_alloc = sum(int(s.get("no_of_agencies_allocated") or 0) for s in bridge_statuses) if bridge_ok else 0
+        if ik_areas:
+            for a in ik_areas:
+                geos.append({
+                    "administrative_zone_mnemonic_large": a.get("zone_large"),
+                    "administrative_zone_mnemonic_small": a.get("zone_small"),
+                    "no_of_beneficiaries": a.get("beneficiaries_count"),
+                    "total_quantity": a.get("total_quantity"),
+                    "warehouse_name": a.get("warehouse_name"),
+                    "agency_name": a.get("agency_name"),
+                })
+        else:
+            for s in bridge_statuses:
+                geos.extend(s.get("disbursement_batch_control_geos") or [])
+
+        wh_alloc = (
+            len({a.get("warehouse_name") for a in ik_areas if a.get("warehouse_name")})
+            if ik_areas
+            else (sum(int(s.get("no_of_warehouses_allocated") or 0) for s in bridge_statuses) if bridge_ok else 0)
+        )
+        ag_alloc = (
+            len({a.get("agency_name") for a in ik_areas if a.get("agency_name")})
+            if ik_areas
+            else (sum(int(s.get("no_of_agencies_allocated") or 0) for s in bridge_statuses) if bridge_ok else 0)
+        )
         pods_raw = [s.get("no_of_pods_received") for s in bridge_statuses if s.get("no_of_pods_received") is not None] if bridge_ok else []
         pods_received = sum(int(x) for x in pods_raw)
 
@@ -652,17 +923,27 @@ def build_monitoring_payload(
             wh_counts[wh_name] = (wh_counts.get(wh_name, (0, 0.0))[0] + nb, wh_counts.get(wh_name, (0, 0.0))[1] + tq)
             ag_counts[ag_name] = (ag_counts.get(ag_name, (0, 0.0))[0] + nb, ag_counts.get(ag_name, (0, 0.0))[1] + tq)
 
-        geo_ts = bms.get("geo_resolution_timestamp") or pbms_ts
-        wh_ts = bms.get("warehouse_allocation_timestamp") or pbms_ts
-        ag_ts = bms.get("agency_allocation_timestamp") or pbms_ts
+        geo_stage = ik.get("geo_resolution") or {}
+        wh_stage = ik.get("warehouse_allocation") or {}
+        ag_stage = ik.get("agency_allocation") or {}
+        geo_ts = geo_stage.get("timestamp") or pbms_ts
+        wh_ts = wh_stage.get("timestamp") or pbms_ts
+        ag_ts = ag_stage.get("timestamp") or pbms_ts
 
-        if bridge_unavailable_reason:
+        for cat, cnt in (bms.get("failure_categories") or {}).items():
+            failed_by_category[cat] = failed_by_category.get(cat, 0) + int(cnt or 0)
+
+        has_ik_feed = bool(ik) or bool(bridge_statuses)
+        if bridge_unavailable_reason or (envelopes and not has_ik_feed):
             s3 = s4 = s5 = s6 = s7 = "Not available right now"
         else:
-            s3 = "Done" if len(geos) > 0 else ("Waiting for confirmation" if s2_status == "Done" else "Not started")
-            s4 = "Done" if wh_alloc > 0 else ("Waiting for confirmation" if s3 == "Done" else "Not started")
-            s5 = "Done" if ag_alloc > 0 else ("Waiting for confirmation" if s4 == "Done" else "Not started")
-            notif_logs = bms.get("notification_logs_count")
+            geo_stuck, _ = _evaluate_stage_stuck("geo_resolution", "location resolution", geo_stage, tz_name, now=now)
+            wh_stuck, _ = _evaluate_stage_stuck("warehouse_allocation", "warehouse allocation", wh_stage, tz_name, now=now)
+            ag_stuck, _ = _evaluate_stage_stuck("agency_allocation", "agency allocation", ag_stage, tz_name, now=now)
+            s3 = "Needs attention" if geo_stuck else ("Done" if len(geos) > 0 or str(geo_stage.get("status") or "").upper() == "PROCESSED" else ("Waiting for confirmation" if s2_status == "Done" else "Not started"))
+            s4 = "Needs attention" if wh_stuck else ("Done" if wh_alloc > 0 or str(wh_stage.get("status") or "").upper() == "PROCESSED" else ("Waiting for confirmation" if s3 == "Done" else "Not started"))
+            s5 = "Needs attention" if ag_stuck else ("Done" if ag_alloc > 0 or str(ag_stage.get("status") or "").upper() == "PROCESSED" else ("Waiting for confirmation" if s4 == "Done" else "Not started"))
+            notif_logs = bms.get("notification_log_count") if "notification_log_count" in bms else bms.get("notification_logs_count")
             s6 = "Done" if (notif_logs == 0 or s5 == "Done") else "Not started"
             s7 = "Done" if pods_received > 0 else ("Waiting for confirmation" if s5 == "Done" else "Not started")
 

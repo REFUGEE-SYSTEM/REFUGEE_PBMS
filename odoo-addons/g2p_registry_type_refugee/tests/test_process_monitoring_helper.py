@@ -186,6 +186,167 @@ class ProcessMonitoringV2Tests(unittest.TestCase):
         self.assertIn("data-step-key='pbms_cycle'", html_out)
         self._assert_language_clean(html_out)
 
+    def test_cash_healthy_partial_accounts_and_separated_reconciliation(self):
+        payload = pmh.build_monitoring_payload(
+            benefit_type="CASH_DIGITAL",
+            measurement_unit="UGX",
+            cycle_meta={
+                "cycle_id": 16,
+                "program_name": "Refugee Individual Cash Assistance Program",
+                "cycle_name": "Cycle 2",
+                "approval_status": "APPROVED",
+                "eligibility_status": "complete",
+                "entitlement_status": "complete",
+                "envelope_status": "complete",
+                "batch_status": "complete",
+                "beneficiary_count": 73,
+                "entitlement_count": 22,
+                "last_update": "2026-12-07 06:06:16",
+            },
+            envelopes=[{"envelope_id": "691afb91-f96b-441e-afb9-0b039116c599", "number_of_beneficiaries": 73, "total_disbursement_quantity": 22000}],
+            batch_payloads=[],
+            bridge_statuses=[{
+                "disbursement_envelope_id": "691afb91-f96b-441e-afb9-0b039116c599",
+                "funds_available_with_bank": "FUNDS_AVAILABLE",
+                "funds_blocked_with_bank": "FUNDS_BLOCK_SUCCESS",
+                "number_of_disbursements_shipped": 11,
+                "number_of_disbursements_reconciled": 20,
+                "number_of_disbursements_reversed": 0,
+            }],
+            bridge_monitoring_summary={
+                "cash_stages": {
+                    "account_lookup": {"status": "PROCESSED", "timestamp": "2026-12-07T06:06:20Z", "age_seconds": 120, "attempts": 1},
+                    "funds_check": {"status": "FUNDS_AVAILABLE", "timestamp": "2026-12-07T06:47:20Z", "age_seconds": 20, "attempts": 1},
+                    "funds_block": {"status": "FUNDS_BLOCK_SUCCESS", "timestamp": "2026-12-07T06:47:23Z", "age_seconds": 17, "attempts": 1},
+                    "dispatch": {"status": "PROCESSED", "timestamp": "2026-12-07T06:47:26Z", "age_seconds": 14, "attempts": 1},
+                    "bank_response": {
+                        "shipped_count": 11,
+                        "reconciled_with_statement_count": 11,
+                        "reconciled_with_statement_amount": 11000.0,
+                        "reconciled_zero_quantity_count": 9,
+                        "reversed_count": 0,
+                        "statement_count": 1,
+                        "latest_statement_timestamp": "2026-12-07T06:47:34Z",
+                        "latest_statement_age_seconds": 6,
+                    },
+                },
+                "spar_lookup": {
+                    "entitled_total": 22,
+                    "entitled_resolved": 11,
+                    "entitled_unresolved": 11,
+                    "zero_quantity_total": 51,
+                    "zero_quantity_resolved": 9,
+                    "zero_quantity_unresolved": 42,
+                },
+            },
+            sponsor_bank_info={"bank_name": "Stanbic Bank", "account_number": "1000000001"},
+            user_tz="Asia/Kolkata",
+        )
+        pmh.assert_no_pii_in_payload(payload)
+        self.assertEqual(payload["steps"][2]["status"], "Done")
+        self.assertIn("11 of 22 entitled people have a registered bank account; 11 do not and will not be paid", payload["steps"][2]["summary"])
+        self.assertEqual(payload["steps"][4]["status"], "Done")
+        self.assertIn("11 payments", payload["steps"][4]["summary"])
+        self.assertEqual(payload["steps"][5]["status"], "Done")
+        self.assertIn("11 payments matched on the bank statement", payload["steps"][5]["summary"])
+        self.assertIn("51 people had nothing to pay", payload["steps"][5]["summary"])
+        html_out = pmh.render_monitoring_html(payload)
+        self.assertNotIn("1000000001", html_out)
+        self._assert_language_clean(html_out)
+
+    def test_cash_stuck_zero_attempts_shows_red_needs_attention(self):
+        payload = pmh.build_monitoring_payload(
+            benefit_type="CASH_DIGITAL",
+            measurement_unit="UGX",
+            cycle_meta={
+                "cycle_id": 16,
+                "program_name": "Refugee Individual Cash Assistance Program",
+                "cycle_name": "Cycle 2",
+                "approval_status": "APPROVED",
+                "eligibility_status": "complete",
+                "entitlement_status": "complete",
+                "envelope_status": "complete",
+                "batch_status": "complete",
+                "beneficiary_count": 73,
+                "entitlement_count": 22,
+            },
+            envelopes=[{"envelope_id": "691afb91-f96b-441e-afb9-0b039116c599", "number_of_beneficiaries": 73, "total_disbursement_quantity": 22000}],
+            batch_payloads=[],
+            bridge_statuses=[{
+                "disbursement_envelope_id": "691afb91-f96b-441e-afb9-0b039116c599",
+                "funds_available_with_bank": "CHECK_IN_PROGRESS",
+                "funds_blocked_with_bank": "PENDING_CHECK",
+                "number_of_disbursements_shipped": 0,
+                "number_of_disbursements_reconciled": 0,
+                "number_of_disbursements_reversed": 0,
+            }],
+            bridge_monitoring_summary={
+                "cash_stages": {
+                    "account_lookup": {"status": "PROCESSED", "timestamp": "2026-12-07T06:06:20Z", "age_seconds": 1860, "attempts": 1},
+                    "funds_check": {"status": "CHECK_IN_PROGRESS", "timestamp": "2026-12-07T06:07:01Z", "age_seconds": 1800, "attempts": 0, "latest_error_code": "ValidationError"},
+                    "funds_block": {"status": "PENDING_BLOCK", "timestamp": None, "age_seconds": None, "attempts": 0},
+                    "dispatch": {"status": "PENDING", "timestamp": None, "age_seconds": None, "attempts": 0},
+                    "bank_response": {"shipped_count": 0, "reconciled_with_statement_count": 0, "reconciled_with_statement_amount": 0.0, "reconciled_zero_quantity_count": 0, "reversed_count": 0, "statement_count": 0},
+                },
+                "spar_lookup": {"entitled_total": 22, "entitled_resolved": 11, "entitled_unresolved": 11, "zero_quantity_total": 51, "zero_quantity_resolved": 9, "zero_quantity_unresolved": 42},
+            },
+            user_tz="Asia/Kolkata",
+        )
+        pmh.assert_no_pii_in_payload(payload)
+        s4 = payload["steps"][3]
+        self.assertEqual(s4["status"], "Needs attention")
+        self.assertEqual(s4["tone"], "danger")
+        self.assertIn("0 attempts after 30 minutes", s4["summary"])
+        self.assertIn("Please contact IT support", s4["summary"])
+        html_out = pmh.render_monitoring_html(payload)
+        vis = _extract_visible_text_without_it_support(html_out)
+        self.assertNotIn("ValidationError", vis)
+        self._assert_language_clean(html_out)
+
+    def test_inkind_with_live_summary_and_feed_down_grey(self):
+        payload = pmh.build_monitoring_payload(
+            benefit_type="COMMODITY",
+            measurement_unit="kits",
+            cycle_meta={"cycle_id": 13, "approval_status": "APPROVED", "eligibility_status": "complete", "entitlement_status": "complete", "envelope_status": "complete", "batch_status": "complete", "beneficiary_count": 48, "entitlement_count": 48},
+            envelopes=[{"envelope_id": "8d8a12f5-fd07-4e13-b06d-2522ca30da52", "number_of_beneficiaries": 48, "total_disbursement_quantity": 600}],
+            batch_payloads=[],
+            bridge_statuses=[],
+            bridge_monitoring_summary={
+                "in_kind_stages": {
+                    "geo_resolution": {"status": "PROCESSED", "timestamp": "2026-12-06T10:00:00Z", "age_seconds": 60, "attempts": 1},
+                    "warehouse_allocation": {"status": "PROCESSED", "timestamp": "2026-12-06T10:00:05Z", "age_seconds": 55, "attempts": 1},
+                    "agency_allocation": {"status": "PROCESSED", "timestamp": "2026-12-06T10:00:10Z", "age_seconds": 50, "attempts": 1},
+                    "areas": [
+                        {"zone_large": "Madi-Okollo", "zone_small": "Rhino Camp", "beneficiaries_count": 48, "total_quantity": 600.0, "warehouse_name": "Rhino Camp Store", "warehouse_notification_status": "PROCESSED", "warehouse_notification_attempts": 1, "agency_name": "WFP Uganda", "agency_notification_status": "PROCESSED", "agency_notification_attempts": 1},
+                    ],
+                },
+                "notification_log_count": 0,
+            },
+            user_tz="Asia/Kolkata",
+        )
+        pmh.assert_no_pii_in_payload(payload)
+        self.assertEqual(payload["steps"][2]["status"], "Done")
+        self.assertEqual(payload["steps"][3]["status"], "Done")
+        self.assertEqual(payload["steps"][4]["status"], "Done")
+        self.assertEqual(payload["steps"][6]["status"], "Waiting for confirmation")
+        self._assert_language_clean(pmh.render_monitoring_html(payload))
+
+        # Feed-down fixture: must show grey "Not available right now", NOT amber "Waiting"
+        down_payload = pmh.build_monitoring_payload(
+            benefit_type="CASH_DIGITAL",
+            measurement_unit="UGX",
+            cycle_meta={"cycle_id": 16, "approval_status": "APPROVED", "eligibility_status": "complete", "entitlement_status": "complete", "envelope_status": "complete", "batch_status": "complete", "beneficiary_count": 73, "entitlement_count": 22},
+            envelopes=[{"envelope_id": "691afb91-f96b-441e-afb9-0b039116c599", "number_of_beneficiaries": 73, "total_disbursement_quantity": 22000}],
+            batch_payloads=[],
+            bridge_statuses=[],
+            bridge_unavailable_reason="Bridge monitoring feed timed out",
+            user_tz="Asia/Kolkata",
+        )
+        for st in down_payload["steps"][2:]:
+            self.assertEqual(st["status"], "Not available right now")
+            self.assertEqual(st["tone"], "muted")
+        self._assert_language_clean(pmh.render_monitoring_html(down_payload))
+
 
 if __name__ == "__main__":
     unittest.main()

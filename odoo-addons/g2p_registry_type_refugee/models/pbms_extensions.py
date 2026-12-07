@@ -885,10 +885,38 @@ class G2PBgtaskSummaryWizardRefugee(models.TransientModel):
             rec.processing_scorecard_html = scorecard["html"]
             rec.as_of_display = now_str
 
+    def _post_bridge_signed(self, path, envelope_id, timeout_seconds=3, request_id="pbms-monitoring"):
+        api_url = self.env["ir.config_parameter"].sudo().get_param("g2p_pbms.g2p_bridge_api_url")
+        sender_id = self.env["ir.config_parameter"].sudo().get_param("g2p_pbms.keymanager_sign_application_id")
+        if not api_url:
+            raise ValueError("Bridge API URL is not configured")
+        endpoint = f"{api_url.rstrip('/')}/{path.lstrip('/')}"
+        payload = {
+            "request_header": {
+                "sender_app_mnemonic": sender_id or "PBMS",
+                "sender_app_url": "",
+                "request_id": request_id,
+                "request_timestamp": datetime.utcnow().isoformat(),
+                "instance_id": "pbms",
+            },
+            "request_body": {"request_payload": envelope_id},
+        }
+        jwt_token = self.env["keymanager.provider"].jwt_sign_keymanager(
+            json.dumps(payload, indent=None, separators=(",", ":"), sort_keys=True)
+        )
+        headers = {
+            "Accept": "application/json",
+            "Content-Type": "application/json",
+            "Signature": jwt_token,
+        }
+        resp = requests.post(endpoint, json=payload, headers=headers, timeout=timeout_seconds)
+        resp.raise_for_status()
+        body = resp.json().get("response_body") or {}
+        return body.get("response_payload")
+
     def _fetch_bridge_envelope_statuses(self, timeout_seconds=3, return_errors=False):
         self.ensure_one()
         api_url = self.env["ir.config_parameter"].sudo().get_param("g2p_pbms.g2p_bridge_api_url")
-        sender_id = self.env["ir.config_parameter"].sudo().get_param("g2p_pbms.keymanager_sign_application_id")
         if not self.disbursement_envelope_line_ids:
             return ([], None) if return_errors else []
         if not api_url:
@@ -896,33 +924,16 @@ class G2PBgtaskSummaryWizardRefugee(models.TransientModel):
             return ([], reason) if return_errors else []
         statuses = []
         unavailable_reason = None
-        endpoint = f"{api_url.rstrip('/')}/get_disbursement_envelope_status"
         for env_line in self.disbursement_envelope_line_ids:
             if not env_line.disbursement_envelope_id:
                 continue
-            payload = {
-                "request_header": {
-                    "sender_app_mnemonic": sender_id or "PBMS",
-                    "sender_app_url": "",
-                    "request_id": "pbms-bank-details",
-                    "request_timestamp": datetime.utcnow().isoformat(),
-                    "instance_id": "pbms",
-                },
-                "request_body": {"request_payload": env_line.disbursement_envelope_id},
-            }
             try:
-                jwt_token = self.env["keymanager.provider"].jwt_sign_keymanager(
-                    json.dumps(payload, indent=None, separators=(",", ":"), sort_keys=True)
+                rp = self._post_bridge_signed(
+                    "/get_disbursement_envelope_status",
+                    env_line.disbursement_envelope_id,
+                    timeout_seconds=timeout_seconds,
+                    request_id="pbms-bank-details",
                 )
-                headers = {
-                    "Accept": "application/json",
-                    "Content-Type": "application/json",
-                    "Signature": jwt_token,
-                }
-                resp = requests.post(endpoint, json=payload, headers=headers, timeout=timeout_seconds)
-                resp.raise_for_status()
-                body = resp.json().get("response_body") or {}
-                rp = body.get("response_payload")
                 if isinstance(rp, dict):
                     statuses.append(rp)
             except Exception as exc:
@@ -938,6 +949,39 @@ class G2PBgtaskSummaryWizardRefugee(models.TransientModel):
         if return_errors:
             return statuses, unavailable_reason
         return statuses
+
+    def _fetch_bridge_monitoring_summaries(self, timeout_seconds=3):
+        self.ensure_one()
+        api_url = self.env["ir.config_parameter"].sudo().get_param("g2p_pbms.g2p_bridge_api_url")
+        if not self.disbursement_envelope_line_ids:
+            return None, None
+        if not api_url:
+            return None, "Bridge API URL is not configured"
+        summaries = []
+        unavailable_reason = None
+        for env_line in self.disbursement_envelope_line_ids:
+            if not env_line.disbursement_envelope_id:
+                continue
+            try:
+                rp = self._post_bridge_signed(
+                    "/get_disbursement_monitoring_summary",
+                    env_line.disbursement_envelope_id,
+                    timeout_seconds=timeout_seconds,
+                    request_id="pbms-monitoring-summary",
+                )
+                if isinstance(rp, dict):
+                    summaries.append(rp)
+            except Exception as exc:
+                _logger.warning(
+                    "Bridge monitoring summary fetch failed for %s: %s",
+                    env_line.disbursement_envelope_id,
+                    exc,
+                )
+                unavailable_reason = (
+                    classify_monitoring_failure(str(exc), "bridge")
+                    or "Bridge monitoring feed temporarily unavailable"
+                )
+        return (summaries[0] if summaries else None), unavailable_reason
 
     def _get_program_benefit_meta(self):
         env_lines = self.disbursement_envelope_line_ids
@@ -1044,6 +1088,11 @@ class G2PBgtaskSummaryWizardRefugee(models.TransientModel):
         bridge_statuses, bridge_unavailable = self._fetch_bridge_envelope_statuses(
             timeout_seconds=3, return_errors=True
         )
+        bridge_summary, summary_unavailable = self._fetch_bridge_monitoring_summaries(
+            timeout_seconds=3
+        )
+        if summary_unavailable and not bridge_unavailable:
+            bridge_unavailable = summary_unavailable
         # Enrich geo warehouse/agency mnemonics with PBMS display names (non-PII master data)
         try:
             wh_map = {
@@ -1101,6 +1150,7 @@ class G2PBgtaskSummaryWizardRefugee(models.TransientModel):
             bridge_statuses=bridge_statuses,
             bridge_unavailable_reason=bridge_unavailable,
             sponsor_bank_info=self._get_sponsor_bank_info(),
+            bridge_monitoring_summary=bridge_summary,
             user_tz=self.env.user.tz or "Asia/Kolkata",
         )
         _MONITORING_CACHE[cache_key] = (now_mono, payload)
