@@ -38,7 +38,36 @@ flowchart LR
 
 ---
 
-## 3. Data Contract Tables
+## 3. Plain-Language Guide: What Each Step Sends and Receives
+
+This section explains every step in plain words for programme officers. No personal data appears here; personal fields are shown as completeness counts only.
+
+### 3.1 Cash Cycle Steps
+
+| Step | What it sends / receives | Information | Meaning | Who provides it | Example (non-personal) |
+|---|---|---|---|---|---|
+| 1. People and entitlements in PBMS | Received & Sent **[observed]** | Programme, cycle name, people on the list, people entitled, total amount | Who is covered and how much each group is entitled to | PBMS | `73 people on list`, `22 people entitled`, `22,000 UGX` |
+| 2. Payment envelope sent to the Bridge | Sent & Received **[observed]** | Envelope reference, people on the list, quantity declared, received count | Grouped payment instruction acknowledged by the Bridge | PBMS -> Bridge | `Envelope c8366080`, `73 people`, `22,000 UGX` |
+| 3. Beneficiary accounts looked up (SPAR) | Sent & Received **[from code]** | Personal identifiers (completeness), registered bank accounts (completeness) | How many people have a valid payment destination in SPAR | Bridge <-> SPAR | `73 of 73 provided`, account lookup completeness (needs Bridge monitoring feed) |
+| 4. Funds checked and reserved at the bank | Sent & Received **[observed]** | Sponsor bank, masked treasury account, funds available, funds reserved | Confirms balance and locks funds before transfer | Bridge <-> Sponsor Bank | `Stanbic Bank Uganda (Demo)`, `Ending in 0001`, `Reserved at bank` |
+| 5. Payment sent to the bank | Sent & Received **[observed]** | People entitled, reserved funds, payments sent | Payment instructions accepted by the sponsor bank | Bridge -> Sponsor Bank | `11 payments sent` |
+| 6. Bank statement matched (reconciled) | Received **[observed]** | Bank statement matched, reversed payments | Confirmed settled vs returned payments from the bank statement | Sponsor Bank -> Bridge -> PBMS | `20 matched`, `0 reversed` |
+
+### 3.2 In-Kind Cycle Steps
+
+| Step | What it sends / receives | Information | Meaning | Who provides it | Example (non-personal) |
+|---|---|---|---|---|---|
+| 1. People and entitlements in PBMS | Received & Sent **[observed]** | Programme, cycle name, people on the list, people entitled, per-person distribution | Who passed the rule and how many kits are needed | PBMS | `48 people on list`, `13 entitled`, `1 kit: 13 people; 0 kits: 35 people` |
+| 2. Kit envelope sent to the Bridge | Sent & Received **[observed]** | Envelope reference, people on the list, kits declared | Grouped kit instruction acknowledged by the Bridge | PBMS -> Bridge | `Envelope 11355cec`, `48 people`, `13 kits` |
+| 3. Locations identified | Received & Sent **[observed]** | Settlement & region (completeness), locations identified, breakdown by area | Maps each person to a PBMS settlement area | Bridge <-> Registry | `6 locations identified` (`Nakivale: 11`, `Bidi Bidi: 9`, `Adjumani: 8`, `Kampala: 8`, `Kiryandongo: 7`, `Rhino Camp: 5`) |
+| 4. Warehouses assigned | Sent & Received **[observed]** | Locations, kits declared, warehouses assigned by name | Picks a regional warehouse for each area | Bridge <-> PBMS | `3 warehouses assigned` (`Nakivale`, `Bidibidi`, `Kampala Central`) |
+| 5. Agencies assigned | Sent & Received **[observed]** | Warehouses assigned, agencies assigned by name | Picks a field distribution partner per settlement | Bridge <-> PBMS | `3 agencies assigned` (`OPM`, `UNHCR`, `Uganda Red Cross`) |
+| 6. Partner messages | Sent **[observed]** | Assigned partners, messages to partners | Whether SMS/email alerts were sent | Bridge | `0 messages sent (notifications are switched off)` |
+| 7. Delivery confirmed | Received **[observed]** | People entitled, deliveries confirmed | Proof of delivery received from field agencies | Field Agencies -> Bridge | `Deliveries confirmed: 0 of 13` |
+
+---
+
+## Appendix: Technical Data Contract Tables
 
 ### 3.1 Cash Cycle Hops
 
