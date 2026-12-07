@@ -1,11 +1,12 @@
 /** @odoo-module **/
 
 /*
- * Smart in-place auto-refresh & UI state preservation for Process Monitoring tab.
- * - Preserves expanded step details and "For IT support" toggle in memory + sessionStorage.
+ * Smart in-place auto-refresh & exclusive accordion state for Process Monitoring tab.
+ * - Exclusive accordion: at most one step's details are open at a time.
+ * - Preserves single openStep and "For IT support" toggle in memory + sessionStorage.
  * - Avoids redraws when payload (excluding last_updated) is unchanged.
  * - Patches changed steps in place without replacing <details> elements.
- * - Preserves scroll position and focus; skips refresh while selecting text or pointer is down.
+ * - Scroll-anchors toggled step header and preserves focus; pauses while selecting text.
  */
 (function () {
     const INTERVAL_MS = 10000;
@@ -20,10 +21,28 @@
     let lastSignatureByCycle = {};
     let pointerDownInside = false;
     let isApplyingState = false;
+    let pendingAnchor = null;
     let timerId = null;
 
     function getCycleKey(root) {
         return (root && root.getAttribute("data-cycle-id")) || "default";
+    }
+
+    function normalizeState(parsed) {
+        if (!parsed || typeof parsed !== "object") {
+            return { openStep: null, itSupport: false };
+        }
+        let openStep = typeof parsed.openStep === "string" && parsed.openStep ? parsed.openStep : null;
+        if (!openStep && parsed.steps && typeof parsed.steps === "object") {
+            const openKeys = Object.keys(parsed.steps).filter(function (k) {
+                return Boolean(parsed.steps[k]);
+            });
+            openStep = openKeys.length ? openKeys[openKeys.length - 1] : null;
+        }
+        return {
+            openStep: openStep,
+            itSupport: Boolean(parsed.itSupport),
+        };
     }
 
     function readState(cycleKey) {
@@ -33,29 +52,36 @@
         try {
             const raw = window.sessionStorage.getItem("pm_state_" + cycleKey);
             if (raw) {
-                const parsed = JSON.parse(raw);
-                if (parsed && typeof parsed === "object") {
-                    memoryState[cycleKey] = {
-                        steps: parsed.steps && typeof parsed.steps === "object" ? parsed.steps : {},
-                        itSupport: Boolean(parsed.itSupport),
-                    };
-                    return memoryState[cycleKey];
-                }
+                const st = normalizeState(JSON.parse(raw));
+                memoryState[cycleKey] = st;
+                return st;
             }
         } catch (_err) {
             // Ignore storage errors (private mode / quota / disabled)
         }
-        memoryState[cycleKey] = { steps: {}, itSupport: false };
+        memoryState[cycleKey] = { openStep: null, itSupport: false };
         return memoryState[cycleKey];
     }
 
     function writeState(cycleKey, st) {
-        memoryState[cycleKey] = st;
+        const clean = normalizeState(st);
+        memoryState[cycleKey] = clean;
         try {
-            window.sessionStorage.setItem("pm_state_" + cycleKey, JSON.stringify(st));
+            window.sessionStorage.setItem("pm_state_" + cycleKey, JSON.stringify(clean));
         } catch (_err) {
             // Ignore storage errors
         }
+    }
+
+    function syncAriaExpanded(root, openKey) {
+        root.querySelectorAll(".pm-step[data-step-key]").forEach(function (stepEl) {
+            const key = stepEl.getAttribute("data-step-key");
+            const det = stepEl.querySelector("details.pm-details");
+            const sum = det ? det.querySelector(":scope > summary") : null;
+            if (sum) {
+                sum.setAttribute("aria-expanded", key && key === openKey && det.open ? "true" : "false");
+            }
+        });
     }
 
     function applyState(root) {
@@ -69,21 +95,71 @@
                 const key = stepEl.getAttribute("data-step-key");
                 const det = stepEl.querySelector("details.pm-details");
                 if (det && key) {
-                    const shouldOpen = Boolean(st.steps[key]);
+                    const shouldOpen = Boolean(st.openStep && key === st.openStep);
                     if (det.open !== shouldOpen) {
                         det.open = shouldOpen;
                     }
                 }
             });
+            syncAriaExpanded(root, st.openStep);
             const itDet = root.querySelector("details.pm-it-support[data-it-support='1']");
             if (itDet) {
                 const shouldOpenIt = Boolean(st.itSupport);
                 if (itDet.open !== shouldOpenIt) {
                     itDet.open = shouldOpenIt;
                 }
+                const itSum = itDet.querySelector(":scope > summary");
+                if (itSum) {
+                    itSum.setAttribute("aria-expanded", shouldOpenIt ? "true" : "false");
+                }
             }
         } finally {
             isApplyingState = false;
+        }
+    }
+
+    function findScrollContainer(el) {
+        let cur = el ? el.parentElement : null;
+        while (cur && cur !== document.body && cur !== document.documentElement) {
+            const style = window.getComputedStyle(cur);
+            if (/(auto|scroll)/.test(style.overflowY || "") && cur.scrollHeight > cur.clientHeight) {
+                return cur;
+            }
+            cur = cur.parentElement;
+        }
+        return null;
+    }
+
+    function captureAnchor(summaryEl) {
+        if (!summaryEl) {
+            return null;
+        }
+        return {
+            summaryEl: summaryEl,
+            topBefore: summaryEl.getBoundingClientRect().top,
+            scrollEl: findScrollContainer(summaryEl),
+        };
+    }
+
+    function compensateAnchor(anchor) {
+        if (!anchor || !anchor.summaryEl || !anchor.summaryEl.isConnected) {
+            return;
+        }
+        const rect = anchor.summaryEl.getBoundingClientRect();
+        const delta = rect.top - anchor.topBefore;
+        if (Math.abs(delta) > 0.5) {
+            if (anchor.scrollEl) {
+                anchor.scrollEl.scrollTop += delta;
+            } else {
+                window.scrollBy(0, delta);
+            }
+        }
+        const afterRect = anchor.summaryEl.getBoundingClientRect();
+        if (afterRect.top < 0 || afterRect.bottom > window.innerHeight) {
+            anchor.summaryEl.scrollIntoView({ block: "nearest" });
+        }
+        if (typeof anchor.summaryEl.focus === "function") {
+            anchor.summaryEl.focus({ preventScroll: true });
         }
     }
 
@@ -361,6 +437,31 @@
         return false;
     }
 
+    // Capture summary position before native <details> toggle collapses/expands
+    document.addEventListener(
+        "click",
+        function (ev) {
+            const sum = ev.target && ev.target.closest ? ev.target.closest("details.pm-details > summary") : null;
+            if (sum) {
+                pendingAnchor = captureAnchor(sum);
+            }
+        },
+        true
+    );
+    document.addEventListener(
+        "keydown",
+        function (ev) {
+            if (ev.key !== "Enter" && ev.key !== " ") {
+                return;
+            }
+            const sum = ev.target && ev.target.closest ? ev.target.closest("details.pm-details > summary") : null;
+            if (sum) {
+                pendingAnchor = captureAnchor(sum);
+            }
+        },
+        true
+    );
+
     // Track expander open/close events (toggle does not bubble, so use capture=true)
     document.addEventListener(
         "toggle",
@@ -381,11 +482,38 @@
             if (target.matches("details.pm-details")) {
                 const stepEl = target.closest(".pm-step[data-step-key]");
                 if (stepEl) {
-                    st.steps[stepEl.getAttribute("data-step-key")] = Boolean(target.open);
+                    const key = stepEl.getAttribute("data-step-key");
+                    const sum = target.querySelector(":scope > summary");
+                    const anchor = pendingAnchor || captureAnchor(sum);
+                    pendingAnchor = null;
+                    if (target.open) {
+                        st.openStep = key;
+                        isApplyingState = true;
+                        try {
+                            root.querySelectorAll(".pm-step[data-step-key] details.pm-details").forEach(function (other) {
+                                if (other !== target && other.open) {
+                                    other.open = false;
+                                }
+                            });
+                            syncAriaExpanded(root, key);
+                        } finally {
+                            isApplyingState = false;
+                        }
+                        compensateAnchor(anchor);
+                    } else if (st.openStep === key) {
+                        st.openStep = null;
+                        syncAriaExpanded(root, null);
+                    } else {
+                        syncAriaExpanded(root, st.openStep);
+                    }
                     writeState(cycleKey, st);
                 }
             } else if (target.matches("details.pm-it-support[data-it-support='1']")) {
                 st.itSupport = Boolean(target.open);
+                const itSum = target.querySelector(":scope > summary");
+                if (itSum) {
+                    itSum.setAttribute("aria-expanded", st.itSupport ? "true" : "false");
+                }
                 writeState(cycleKey, st);
             }
         },
@@ -404,7 +532,6 @@
         pointerDownInside = false;
     });
 
-    // Re-apply saved state if Odoo re-renders the HTML field (e.g. via "Refresh now" button)
     const observer = new MutationObserver(function () {
         const root = document.querySelector("[data-pm-root='1']");
         if (root) {
@@ -427,5 +554,11 @@
         refreshNow: refreshNow,
         hasSelectionInside: hasSelectionInside,
         readState: readState,
+        resetMemoryForTest: function () {
+            Object.keys(memoryState).forEach(function (k) {
+                delete memoryState[k];
+            });
+            lastSignatureByCycle = {};
+        },
     };
 })();
