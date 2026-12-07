@@ -104,6 +104,8 @@ class ProcessMonitoringV2Tests(unittest.TestCase):
         self.assertEqual(payload["steps"][0]["next_hint"], "")
         self.assertEqual(payload["steps"][3]["bank_card"]["masked_account"], "Ending in 0001")
         html_out = pmh.render_monitoring_html(payload)
+        self.assertIn("data-cycle-id='11'", html_out)
+        self.assertIn("data-step-key='pbms_cycle'", html_out)
         self._assert_language_clean(html_out)
 
     def test_inkind_7_steps_no_bank_box_and_language_check(self):
@@ -180,6 +182,8 @@ class ProcessMonitoringV2Tests(unittest.TestCase):
         )
         self.assertEqual(payload["steps"][2]["status"], "Not available right now")
         html_out = pmh.render_monitoring_html(payload)
+        self.assertIn("data-cycle-id='1'", html_out)
+        self.assertIn("data-step-key='pbms_cycle'", html_out)
         self._assert_language_clean(html_out)
 
 
