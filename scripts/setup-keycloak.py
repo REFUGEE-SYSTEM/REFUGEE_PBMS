@@ -31,8 +31,9 @@ REALM_ROLES = [
 DEFAULT_USERS = [
     ("staff", "Local", "Developer", "staff@refugee.local", "staff", ["portal_intake", "portal_registry", "portal_pbms", "portal_dashboard", "pbms_staff"]),
     ("alex.carter", "Alex", "Carter", "alex.carter@refugee.local", "staff", ["portal_registry", "portal_pbms", "pbms_approver"]),
+    ("admin", "Portal", "Administrator", "admin@refugee.local", "admin", ["portal_intake", "portal_registry", "portal_pbms", "portal_dashboard", "pbms_admin"]),
 ]
-REMOVED_USERS = ("admin", "approver")
+REMOVED_USERS = ("approver",)
 
 
 def load_env_file(path: Path) -> dict[str, str]:

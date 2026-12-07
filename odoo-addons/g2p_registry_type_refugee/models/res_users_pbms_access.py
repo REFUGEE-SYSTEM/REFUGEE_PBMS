@@ -18,16 +18,30 @@ PBMS_ADMIN_GROUP_XMLIDS = (
     "base.group_allow_export",
     "queue_job.group_queue_job_manager",
     "g2p_documents.group_g2p_document_admin",
+    "g2p_pbms.group_program_super_administration",
     "g2p_pbms.group_program_administration",
     "g2p_pbms.group_enrolment_operation",
     "g2p_pbms.group_disbursement_operation",
     "g2p_pbms.group_geography_operation",
     "g2p_pbms.group_service_provider_operation",
     "g2p_pbms.group_audit_operation",
+    "g2p_pbms.group_enrolment_approval",
+    "g2p_pbms.group_enrolment_approver",
+    "g2p_pbms.group_enrolment_1",
+    "g2p_pbms.group_enrolment_2",
+    "g2p_pbms.group_enrolment_verification",
+    "g2p_pbms.group_disbursement_approval",
+    "g2p_pbms.group_disbursement_approver",
+    "g2p_pbms.group_disbursement_1",
+    "g2p_pbms.group_disbursement_2",
+    "g2p_pbms.group_disbursement_verification",
+    "g2p_pbms.group_beneficiary_list_verifier",
 )
 
 PBMS_STAFF_GROUP_XMLIDS = (
     "base.group_user",
+    "base.group_system",
+    "base.group_erp_manager",
     "g2p_pbms.group_program_administration",
     "g2p_pbms.group_enrolment_operation",
     "g2p_pbms.group_disbursement_operation",
@@ -126,10 +140,15 @@ class ResUsersPbmsAccess(models.Model):
         disallowed_ids = set()
         if pbms_role != "admin":
             for xmlid in DISALLOWED_ADMIN_GROUP_XMLIDS:
+                if pbms_role == "staff" and xmlid in (
+                    "base.group_system",
+                    "base.group_erp_manager",
+                ):
+                    continue
                 grp = self.env.ref(xmlid, raise_if_not_found=False)
                 if grp:
                     disallowed_ids.add(grp.id)
-        if pbms_role in ("admin", "staff"):
+        if pbms_role == "staff":
             for xmlid in APPROVAL_AND_SUPER_GROUP_XMLIDS:
                 grp = self.env.ref(xmlid, raise_if_not_found=False)
                 if grp:
