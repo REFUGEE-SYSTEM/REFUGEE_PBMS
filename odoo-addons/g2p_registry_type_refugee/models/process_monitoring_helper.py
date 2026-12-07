@@ -785,7 +785,7 @@ def build_monitoring_payload(
                     {"info": "Contact details", "meaning": "Partner and beneficiary contact channels", "value": "Suppressed in demo mode (not sent)"},
                 ],
                 "sent_rows": [
-                    {"info": "Messages to partners", "meaning": "Actual notifications dispatched", "value": "None sent (notifications are switched off)"},
+                    {"info": "Messages to partners", "meaning": "Actual notifications dispatched", "value": "0 messages sent (notifications are switched off)"},
                 ],
                 "timeline": [
                     f"{format_short_time(ag_ts, tz_name)} - Notification step skipped (demo suppression active).",
