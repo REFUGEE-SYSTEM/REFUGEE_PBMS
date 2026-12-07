@@ -58,12 +58,13 @@ class TestPbmsRbacUnit(unittest.TestCase):
         approval_set = set(APPROVAL_AND_SUPER_GROUP_XMLIDS)
         disallowed_for_non_admin = set(DISALLOWED_ADMIN_GROUP_XMLIDS)
 
-        # Admin must never contain super admin or any approval group
-        self.assertTrue(admin_set.isdisjoint(approval_set))
-        self.assertNotIn("g2p_pbms.group_program_super_administration", admin_set)
+        # Admin has full access (super admin, system admin, program admin, and approvals)
+        self.assertIn("g2p_pbms.group_program_super_administration", admin_set)
         self.assertIn("base.group_system", admin_set)
         self.assertIn("base.group_erp_manager", admin_set)
         self.assertIn("g2p_pbms.group_program_administration", admin_set)
+        self.assertIn("g2p_pbms.group_enrolment_approval", admin_set)
+        self.assertIn("g2p_pbms.group_disbursement_approval", admin_set)
 
         # Approver (Alex Carter) approves both Enrolment & Disbursement without system/program admin
         self.assertTrue(approver_set.isdisjoint(disallowed_for_non_admin))
