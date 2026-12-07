@@ -233,6 +233,7 @@ bank_specs = [
     ("Centenary Bank (Demo)", "BANK_CENTENARY_UG", "centenary-ug@demo.refugee.local", "+256700000302"),
     ("DFCU Bank (Demo)", "BANK_DFCU_UG", "dfcu-ug@demo.refugee.local", "+256700000303"),
 ]
+bank_ids = {}
 for name, code, email, mobile in bank_specs:
     rid, status = upsert(
         "g2p.warehouse",
@@ -248,7 +249,30 @@ for name, code, email, mobile in bank_specs:
         },
         ["name", "warehouse_mnemonic", "is_sponsor_bank", "admin_name", "admin_email", "admin_mobile", "administrative_area_large_ids"],
     )
+    bank_ids[code] = rid
     print(f"[seed-uganda-master] Sponsor Bank '{name}' ({code}) id={rid} ({status})")
+
+# 5b. Ensure cash programme sponsor bank links carry valid additional_info for Bridge
+cash_prog = kw("g2p.program.definition", "search_read", [[("program_mnemonic", "ilike", "Individual Cash")], ["id"]])
+cash_bc = kw("g2p.benefit.codes", "search_read", [[("benefit_mnemonic", "=", "INDIVIDUAL_CASH")], ["id"]])
+if cash_prog and cash_bc:
+    cp_id = cash_prog[0]["id"]
+    cbc_id = cash_bc[0]["id"]
+    default_info = "#ACCOUNT#1000000001#BRANCH#MAIN#TYPE#CHECKING"
+    for b_code, b_id in bank_ids.items():
+        existing = kw(
+            "g2p.warehouse.program.benefit.codes",
+            "search_read",
+            [[("program_id", "=", cp_id), ("benefit_code_id", "=", cbc_id), ("warehouse_id", "=", b_id)], ["id", "additional_info"]],
+        )
+        if not existing:
+            kw("g2p.warehouse.program.benefit.codes", "create", [{"program_id": cp_id, "benefit_code_id": cbc_id, "warehouse_id": b_id, "additional_info": default_info}])
+            counts["created"] += 1
+        elif not (existing[0].get("additional_info") or "").strip():
+            kw("g2p.warehouse.program.benefit.codes", "write", [[existing[0]["id"]], {"additional_info": default_info}])
+            counts["updated"] += 1
+        else:
+            counts["skipped"] += 1
 
 print(
     f"[seed-uganda-master] Summary: created={counts['created']}, "
