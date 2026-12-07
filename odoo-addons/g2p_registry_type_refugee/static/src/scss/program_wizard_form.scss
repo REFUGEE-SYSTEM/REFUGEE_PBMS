@@ -153,3 +153,9 @@
         padding-left: 1rem !important;
     }
 }
+
+// Let form sheets use the full screen width (Odoo caps them at 1534px and
+// left-aligns them, which leaves an empty strip on the right on wide screens).
+.o_form_view .o_form_sheet_bg {
+    max-width: none;
+}
