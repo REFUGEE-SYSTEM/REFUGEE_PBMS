@@ -849,6 +849,7 @@ def build_monitoring_payload(
             st["next_hint"] = ""
 
     payload = {
+        "wizard_id": cycle_meta.get("wizard_id"),
         "cycle_id": cycle_meta.get("cycle_id"),
         "is_inkind": is_inkind,
         "unit": unit,
@@ -934,7 +935,7 @@ def render_monitoring_html(payload: Dict[str, Any]) -> str:
 
         connector = "<div class='pm-line' aria-hidden='true'></div>" if idx < len(steps) - 1 else ""
         rows_html.append(
-            f"<div class='pm-step'>"
+            f"<div class='pm-step' data-step-key='{esc(str(st['key']))}'>"
             f"  <div class='pm-rail'>"
             f"    <div class='pm-dot' style='color:{fg};background:{bg};border-color:{bd};'>{icon}</div>"
             f"    {connector}"
@@ -973,8 +974,10 @@ def render_monitoring_html(payload: Dict[str, Any]) -> str:
 
     end_paragraphs = "".join(f"<p style='margin:4px 0;'>{esc(s)}</p>" for s in (end.get("sentences") or []))
 
+    cycle_attr = esc(str(payload.get("cycle_id") or "default"))
+    wiz_attr = esc(str(payload.get("wizard_id") or ""))
     return (
-        "<div class='pm-root' data-pm-root='1'>"
+        f"<div class='pm-root' data-pm-root='1' data-cycle-id='{cycle_attr}' data-wizard-id='{wiz_attr}'>"
         "  <style>"
         "    .pm-root{font-family:inherit;max-width:100%;box-sizing:border-box;}"
         "    .pm-bar{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;margin-bottom:14px;padding:10px 14px;background:#f8fafc;border:1px solid #e2e8f0;border-radius:8px;}"

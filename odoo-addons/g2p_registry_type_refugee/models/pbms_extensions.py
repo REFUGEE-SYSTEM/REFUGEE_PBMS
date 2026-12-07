@@ -1070,6 +1070,7 @@ class G2PBgtaskSummaryWizardRefugee(models.TransientModel):
             else False
         )
         cycle_meta = {
+            "wizard_id": self.id,
             "cycle_id": getattr(self, "cycle_id", False) or self.id,
             "program_name": self.program_id.program_mnemonic if self.program_id else "Selected programme",
             "cycle_name": bl.mnemonic if bl and bl.exists() and getattr(bl, "mnemonic", False) else f"Cycle {getattr(self, 'cycle_id', self.id)}",
