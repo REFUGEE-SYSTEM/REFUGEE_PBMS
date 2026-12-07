@@ -590,24 +590,24 @@ def build_monitoring_payload(
 
             # Step 5: Payment sent to bank
             disp_st = str(disp_stage.get("status") or "").upper()
-            s5_stuck, s5_stuck_msg = _evaluate_stage_stuck("dispatch", "bank payment dispatch", disp_stage, tz_name, now=now)
-            if s5_stuck or "FAIL" in disp_st or "ERROR" in disp_st or disp_stage.get("latest_error_code"):
-                s5_status = "Needs attention"
-                if not s5_stuck_msg:
-                    s5_stuck_msg = "Dispatching payments to the bank reported an error. Please contact IT support."
-            elif disp_st == "PROCESSED" or shipped_total > 0:
+            if disp_st == "PROCESSED" or shipped_total > 0:
                 s5_status = "Done"
             elif s4_status == "Done":
-                s5_status = "Waiting for confirmation"
+                s5_stuck, s5_stuck_msg = _evaluate_stage_stuck("dispatch", "bank payment dispatch", disp_stage, tz_name, now=now)
+                if s5_stuck or "FAIL" in disp_st or "ERROR" in disp_st or disp_stage.get("latest_error_code"):
+                    s5_status = "Needs attention"
+                    if not s5_stuck_msg:
+                        s5_stuck_msg = "Dispatching payments to the bank reported an error. Please contact IT support."
+                else:
+                    s5_status = "Waiting for confirmation"
             else:
                 s5_status = "Not started"
 
             # Step 6: Bank statement matched
-            resp_age = bank_resp.get("latest_statement_age_seconds")
             if reversed_total > 0:
                 s6_status = "Needs attention"
                 s6_stuck_msg = f"{_fmt_int(reversed_total)} payment(s) were reversed by the bank. Please contact IT support."
-            elif stmt_matched_cnt > 0 or int(bank_resp.get("statement_count") or 0) > 0:
+            elif s5_status == "Done" and (stmt_matched_cnt > 0 or int(bank_resp.get("statement_count") or 0) > 0):
                 s6_status = "Done"
             elif s5_status == "Done":
                 if disp_stage.get("age_seconds") is not None and float(disp_stage["age_seconds"]) > _STAGE_STUCK_THRESHOLDS_SEC["bank_response"]:

@@ -298,6 +298,8 @@ class ProcessMonitoringV2Tests(unittest.TestCase):
         self.assertEqual(s4["tone"], "danger")
         self.assertIn("0 attempts after 30 minutes", s4["summary"])
         self.assertIn("Please contact IT support", s4["summary"])
+        self.assertEqual(payload["steps"][4]["status"], "Not started")
+        self.assertEqual(payload["steps"][5]["status"], "Not started")
         html_out = pmh.render_monitoring_html(payload)
         vis = _extract_visible_text_without_it_support(html_out)
         self.assertNotIn("ValidationError", vis)
