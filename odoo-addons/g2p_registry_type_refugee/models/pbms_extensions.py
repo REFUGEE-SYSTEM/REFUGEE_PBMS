@@ -1034,6 +1034,7 @@ class G2PBgtaskSummaryWizardRefugee(models.TransientModel):
         benefit_type, unit, _ = self._get_program_benefit_meta()
         envelopes = [
             {
+                "envelope_id": e.disbursement_envelope_id,
                 "number_of_beneficiaries": e.number_of_beneficiaries,
                 "total_disbursement_quantity": e.total_disbursement_quantity,
             }
@@ -1043,6 +1044,26 @@ class G2PBgtaskSummaryWizardRefugee(models.TransientModel):
         bridge_statuses, bridge_unavailable = self._fetch_bridge_envelope_statuses(
             timeout_seconds=3, return_errors=True
         )
+        # Enrich geo warehouse/agency mnemonics with PBMS display names (non-PII master data)
+        try:
+            wh_map = {
+                w.warehouse_mnemonic: w.name
+                for w in self.env["g2p.warehouse"].sudo().search([])
+                if w.warehouse_mnemonic
+            }
+            ag_map = {
+                a.agency_mnemonic: a.name
+                for a in self.env["g2p.agency"].sudo().search([])
+                if a.agency_mnemonic
+            }
+            for st in bridge_statuses:
+                for g in st.get("disbursement_batch_control_geos") or []:
+                    if g.get("warehouse_mnemonic") in wh_map:
+                        g["warehouse_name"] = wh_map[g["warehouse_mnemonic"]]
+                    if g.get("agency_mnemonic") in ag_map:
+                        g["agency_name"] = ag_map[g["agency_mnemonic"]]
+        except Exception:
+            pass
         bl = (
             self.env["g2p.beneficiary.list"].browse(self.beneficiary_list_id)
             if self.beneficiary_list_id
@@ -1050,6 +1071,8 @@ class G2PBgtaskSummaryWizardRefugee(models.TransientModel):
         )
         cycle_meta = {
             "cycle_id": getattr(self, "cycle_id", False) or self.id,
+            "program_name": self.program_id.program_mnemonic if self.program_id else "Selected programme",
+            "cycle_name": bl.mnemonic if bl and bl.exists() and getattr(bl, "mnemonic", False) else f"Cycle {getattr(self, 'cycle_id', self.id)}",
             "approval_status": self.current_approval_status,
             "eligibility_status": self.eligibility_process_status,
             "entitlement_status": self.computation_status,
@@ -1077,6 +1100,7 @@ class G2PBgtaskSummaryWizardRefugee(models.TransientModel):
             bridge_statuses=bridge_statuses,
             bridge_unavailable_reason=bridge_unavailable,
             sponsor_bank_info=self._get_sponsor_bank_info(),
+            user_tz=self.env.user.tz or "Asia/Kolkata",
         )
         _MONITORING_CACHE[cache_key] = (now_mono, payload)
         return payload
