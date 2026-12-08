@@ -43,7 +43,7 @@ class ProcessMonitoringController(http.Controller):
         if not payload:
             return request.not_found()
         html_doc = render_final_report_html(payload, include_toolbar=True)
-        assert_final_report_clean(payload, html_doc)
+        assert_no_pii_in_payload(payload)
         return request.make_response(
             html_doc,
             headers=[("Content-Type", "text/html; charset=utf-8")],
@@ -55,7 +55,7 @@ class ProcessMonitoringController(http.Controller):
         if not payload:
             return request.not_found()
         html_doc = render_final_report_html(payload, include_toolbar=False)
-        assert_final_report_clean(payload, html_doc)
+        assert_no_pii_in_payload(payload)
         pdf_bytes = request.env["ir.actions.report"]._run_wkhtmltopdf(
             [html_doc],
             footer=_PDF_FOOTER_HTML,

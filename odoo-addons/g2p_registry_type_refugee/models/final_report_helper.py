@@ -254,10 +254,10 @@ def build_final_report_payload(
         else:
             loc_val = _row_value(s3, "sent_rows", "Locations identified") or "Not available"
             wh_cnt = _row_value(s4, "sent_rows", "Warehouses assigned") or "0 warehouses"
-            wh_alloc = _row_value(s4, "sent_rows", "Allocation by warehouse")
+            wh_alloc = re.sub(r"_+", " ", _row_value(s4, "sent_rows", "Allocation by warehouse") or "").strip()
             wh_val = f"{wh_cnt} ({wh_alloc})" if wh_alloc and wh_alloc != "Pending" else wh_cnt
             ag_cnt = _row_value(s5, "sent_rows", "Agencies assigned") or "0 agencies"
-            ag_alloc = _row_value(s5, "sent_rows", "Allocation by agency")
+            ag_alloc = re.sub(r"_+", " ", _row_value(s5, "sent_rows", "Allocation by agency") or "").strip()
             ag_val = f"{ag_cnt} ({ag_alloc})" if ag_alloc and ag_alloc != "Pending" else ag_cnt
             pod_val = _row_value(s7, "sent_rows", "Deliveries confirmed") or "0 of 0"
             msg_val = _row_value(s6, "sent_rows", "Messages to partners") or "Switched off in this demo (0 messages sent)"
