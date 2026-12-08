@@ -107,8 +107,13 @@
                        decoration-warning="eligibility_process_status in ('pending', 'processing')"/>
             </xpath>
 
+            <xpath expr="//sheet/div[hasclass('row')]" position="before">
+                <div class="mb-3 w-100" invisible="list_stage != 'disbursement' or not cycle_name or eligibility_process_status == 'not_applicable'">
+                    <field name="processing_scorecard_html" nolabel="1" readonly="1"/>
+                </div>
+            </xpath>
             <xpath expr="//sheet/div[hasclass('row')]" position="after">
-                <div class="mb-3" invisible="not cycle_name or eligibility_process_status == 'not_applicable'">
+                <div class="mb-3" invisible="list_stage == 'disbursement' or not cycle_name or eligibility_process_status == 'not_applicable'">
                     <field name="processing_scorecard_html" nolabel="1" readonly="1"/>
                 </div>
             </xpath>
