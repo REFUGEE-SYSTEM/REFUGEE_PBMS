@@ -23,6 +23,7 @@ from .process_monitoring_helper import (
     classify_monitoring_failure,
     render_monitoring_html,
 )
+from .final_report_helper import build_final_report_payload
 
 _MONITORING_CACHE = {}
 _MONITORING_CACHE_TTL_SEC = 5.0
@@ -1181,6 +1182,43 @@ class G2PBgtaskSummaryWizardRefugee(models.TransientModel):
         )
         _MONITORING_CACHE[cache_key] = (now_mono, payload)
         return payload
+
+    def get_final_report_payload(self, force_refresh=False):
+        self.ensure_one()
+        mon_payload = self.get_monitoring_payload(force_refresh=force_refresh)
+        bl = (
+            self.env["g2p.beneficiary.list"].browse(self.beneficiary_list_id)
+            if self.beneficiary_list_id
+            else False
+        )
+        created_on = (
+            self.cycle_created_on.strftime("%Y-%m-%d %H:%M:%S")
+            if getattr(self, "cycle_created_on", False)
+            else (bl.create_date.strftime("%Y-%m-%d %H:%M:%S") if bl and bl.exists() and bl.create_date else None)
+        )
+        approved_on = None
+        if getattr(self, "current_approval_status", "") == "APPROVED":
+            if getattr(self, "current_acted_at", False):
+                approved_on = self.current_acted_at.strftime("%Y-%m-%d %H:%M:%S")
+            elif bl and bl.exists() and bl.write_date:
+                approved_on = bl.write_date.strftime("%Y-%m-%d %H:%M:%S")
+        cycle_meta = {
+            "cycle_id": getattr(self, "cycle_id", False) or self.id,
+            "program_name": self.program_id.program_mnemonic if self.program_id else "Selected programme",
+            "cycle_name": getattr(self, "cycle_name", False)
+            or (bl.mnemonic if bl and bl.exists() and getattr(bl, "mnemonic", False) else f"Cycle {getattr(self, 'cycle_id', self.id)}"),
+            "created_on": created_on,
+            "created_by": (self.cycle_created_by.name if getattr(self, "cycle_created_by", False) else (bl.create_uid.name if bl and bl.exists() and bl.create_uid else "Staff")),
+            "approved_on": approved_on,
+            "approval_status": self.current_approval_status,
+            "beneficiary_count": self.current_beneficiary_count,
+        }
+        return build_final_report_payload(
+            monitoring_payload=mon_payload,
+            cycle_meta=cycle_meta,
+            generated_by=self.env.user.name or "Staff",
+            user_tz=self.env.user.tz or "Asia/Kolkata",
+        )
 
     @api.depends(
         "list_stage",
