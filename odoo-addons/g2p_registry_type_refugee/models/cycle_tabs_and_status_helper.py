@@ -451,7 +451,7 @@ def build_processing_scorecard(
         f"font-size:12px;font-weight:600;'>{pct}%</div></div>"
     )
     html = (
-        "<div class='g2p_processing_scorecard border rounded p-2 bg-light mt-1'>"
+        "<div class='g2p_processing_scorecard border rounded p-2 bg-light mt-1' style='width:100%;box-sizing:border-box;'>"
         "<div class='d-flex align-items-center gap-3'>"
         f"{ring_html}"
         "<div class='flex-grow-1'>"
