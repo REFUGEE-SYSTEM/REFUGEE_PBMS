@@ -385,7 +385,10 @@ def build_processing_scorecard(
         comp_done = comp_norm == "complete"
         comp_fail = comp_norm == "failed"
         if (beneficiary_count or 0) > 0:
-            comp_detail = f"{int(total_entitlements or 0)}/{int(beneficiary_count)} computed"
+            if comp_done:
+                comp_detail = f"{int(total_entitlements or 0)} entitled of {int(beneficiary_count)} checked"
+            else:
+                comp_detail = f"{int(total_entitlements or 0)}/{int(beneficiary_count)} computed"
         else:
             comp_detail = "Waiting for resolution"
         steps.append(("Entitlements", comp_norm, comp_done, comp_fail, comp_detail))

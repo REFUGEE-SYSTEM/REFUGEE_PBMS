@@ -215,7 +215,7 @@ class TestCycleTabsAndStatusHelper(unittest.TestCase):
         )
         self.assertEqual(disb_done["percentage"], 100)
         self.assertIn("100%", disb_done["summary"])
-        self.assertIn("18/18 computed", disb_done["html"])
+        self.assertIn("18 entitled of 18 checked", disb_done["html"])
 
 
 if __name__ == "__main__":

@@ -16,6 +16,7 @@ from .cycle_tabs_and_status_helper import (
     compute_bank_details_summary,
     format_process_status_label,
     format_workflow_status_label,
+    parse_batch_items,
 )
 from .process_monitoring_helper import (
     build_monitoring_payload,
@@ -859,6 +860,14 @@ class G2PBgtaskSummaryWizardRefugee(models.TransientModel):
             approval_status = (bl.workflow_approval_status if bl_ok else rec.current_approval_status)
             bene_cnt = bl.number_of_registrants if bl_ok else rec.current_beneficiary_count
             ent_cnt = bl.number_of_entitlements_processed if bl_ok else rec.total_entitlements
+            if comp_status == "complete" and (ent_cnt or 0) == 0 and rec.disbursement_batch_line_ids:
+                b_items, saw_b = parse_batch_items([b.disbursements for b in rec.disbursement_batch_line_ids])
+                if saw_b:
+                    ent_cnt = sum(
+                        1
+                        for it in b_items
+                        if float((it.get("entitlement") if it.get("entitlement") is not None else it.get("disbursement_quantity")) or 0) > 0
+                    )
 
             rec.workflow_status_display = format_workflow_status_label(approval_status)
             rec.resolution_status_display = format_process_status_label(elig_status)
@@ -1242,6 +1251,11 @@ class G2PBgtaskSummaryWizardRefugee(models.TransientModel):
         for rec in self:
             benefit_type, _unit, _mnemonic = rec._get_program_benefit_meta()
             rec.is_inkind_program = (benefit_type or "").upper() == "COMMODITY"
+
+    # Kept as inert unused fields so Odoo view validation succeeds while upgrading
+    # databases that previously had plain_statistics_html/rules_applied_html in ir.ui.view.
+    plain_statistics_html = fields.Html(string="Plain Statistics", store=False)
+    rules_applied_html = fields.Html(string="Rules Applied", store=False)
 
     @api.depends(
         "list_stage",
