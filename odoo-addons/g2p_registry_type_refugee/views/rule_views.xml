@@ -91,7 +91,7 @@
             </xpath>
             <xpath expr="//field[@name='current_approval_status']" position="after">
                 <field name="workflow_status_display" string="Status" widget="badge" readonly="1"
-                       decoration-warning="current_approval_status == 'PENDING'"
+                       decoration-info="current_approval_status == 'PENDING'"
                        decoration-success="current_approval_status == 'APPROVED'"
                        decoration-danger="current_approval_status == 'REJECTED'"/>
             </xpath>
@@ -146,6 +146,11 @@
                        decoration-warning="disbursement_batch_status in ('pending', 'processing')"/>
             </xpath>
 
+            <!-- Hide Disbursement Rules tab for now -->
+            <xpath expr="//notebook/page[.//field[@name='priority_rule_ids']]" position="attributes">
+                <attribute name="invisible">1</attribute>
+            </xpath>
+
             <!-- Part B1 & B2: Monitoring (Step 7 of 8) and Disbursement List (Step 8 of 8) -->
             <xpath expr="//notebook" position="inside">
                 <page string="Monitoring" name="monitoring" invisible="list_stage != 'disbursement' or current_approval_status != 'APPROVED'">
@@ -163,7 +168,9 @@
                             <field name="disbursement_list_counts_summary" string="Status Counts" readonly="1"/>
                         </group>
                         <group>
-                            <field name="disbursement_list_status_filter" string="Filter by Status"/>
+                            <field name="is_inkind_program" invisible="1"/>
+                            <field name="disbursement_list_status_filter" string="Filter by Status" invisible="is_inkind_program"/>
+                            <field name="disbursement_list_status_filter_inkind" string="Filter by Status" invisible="not is_inkind_program"/>
                             <field name="disbursement_list_search" string="Search Name or ID" placeholder="Filter by name or functional ID..."/>
                         </group>
                     </group>
