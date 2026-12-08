@@ -56,7 +56,7 @@ def compute_percentage(
 def format_workflow_status_label(status: Optional[str]) -> str:
     """Display-only mapping for workflow approval status."""
     if status == "PENDING":
-        return "Approval pending"
+        return "Waiting for Approval"
     if status == "APPROVED":
         return "Approved"
     if status == "REJECTED":

@@ -713,6 +713,11 @@ class G2PBgtaskSummaryWizardRefugee(models.TransientModel):
     )
 
     # --- Part B2: Disbursement List tab fields ---
+    is_inkind_program = fields.Boolean(
+        string="Is In-Kind Program",
+        compute="_compute_is_inkind_program",
+        store=False,
+    )
     disbursement_list_status_filter = fields.Selection(
         [
             ("all", "All"),
@@ -724,6 +729,20 @@ class G2PBgtaskSummaryWizardRefugee(models.TransientModel):
         ],
         string="Filter by Status",
         default="all",
+        required=True,
+    )
+    disbursement_list_status_filter_inkind = fields.Selection(
+        [
+            ("all", "All"),
+            ("not_entitled", "Not entitled"),
+            ("queued", "Queued (Overall only)"),
+            ("sent", "Dispatched to warehouse/agency"),
+            ("reconciled", "Reconciled (Overall only)"),
+            ("failed", "Failed (Overall only)"),
+        ],
+        string="Filter by Status",
+        default="all",
+        required=True,
     )
     disbursement_list_search = fields.Char(string="Search Name or ID")
     disbursement_list_counts_summary = fields.Char(
@@ -735,8 +754,6 @@ class G2PBgtaskSummaryWizardRefugee(models.TransientModel):
         "g2p.refugee.disbursement.list.line",
         "wizard_id",
         string="Disbursement List",
-        compute="_compute_disbursement_list_lines",
-        store=False,
     )
 
     def action_refresh_snapshot(self):
@@ -1177,60 +1194,94 @@ class G2PBgtaskSummaryWizardRefugee(models.TransientModel):
             rec.monitoring_html = render_monitoring_html(payload)
             rec.monitoring_last_updated = payload.get("last_updated") or "-"
 
+    def _build_disbursement_list_data(self):
+        self.ensure_one()
+        if (self.list_stage or "").lower() != "disbursement":
+            return "", []
+
+        registrants = []
+        if isinstance(self.id, int) and self.beneficiary_list_uuid:
+            try:
+                res = self.get_beneficiaries(self.id, 1, 500, "[]")
+                rp = (res.get("response_body") or {}).get("response_payload") or {}
+                registrants = rp.get("beneficiaries") or []
+            except Exception as exc:
+                _logger.warning("Disbursement list registrant fetch failed: %s", exc)
+
+        benefit_type, unit, mnemonic = self._get_program_benefit_meta()
+        bridge_statuses = self._fetch_bridge_envelope_statuses()
+        overall = "queued"
+        if (self.disbursement_batch_status or "").lower() == "failed" or (self.envelope_status or "").lower() == "failed":
+            overall = "failed"
+        elif bridge_statuses:
+            shipped = sum(int(s.get("number_of_disbursements_shipped") or 0) for s in bridge_statuses)
+            reconciled = sum(int(s.get("number_of_disbursements_reconciled") or 0) for s in bridge_statuses)
+            declared = sum(int(s.get("number_of_disbursements_declared") or 0) for s in bridge_statuses)
+            if declared > 0 and reconciled >= declared:
+                overall = "reconciled"
+            elif shipped > 0:
+                overall = "sent"
+
+        last_upd = self.current_acted_at.strftime("%Y-%m-%d %H:%M") if self.current_acted_at else ""
+        rows, counts = build_disbursement_list_rows(
+            registrants=registrants,
+            batch_payloads=[b.disbursements for b in self.disbursement_batch_line_ids],
+            measurement_unit=unit,
+            benefit_type=benefit_type,
+            benefit_code_mnemonic=mnemonic,
+            overall_dispatch_status=overall,
+            last_update=last_upd,
+            status_filter=self.disbursement_list_status_filter or "all",
+            search_query=self.disbursement_list_search or "",
+        )
+        summary = " | ".join(f"{k}: {v}" for k, v in counts.items()) if counts else "No records"
+        return summary, rows
+
+    @api.depends("program_id", "beneficiary_list_id")
+    def _compute_is_inkind_program(self):
+        for rec in self:
+            benefit_type, _unit, _mnemonic = rec._get_program_benefit_meta()
+            rec.is_inkind_program = (benefit_type or "").upper() == "COMMODITY"
+
     @api.depends(
         "list_stage",
         "beneficiary_list_uuid",
         "disbursement_envelope_line_ids",
         "disbursement_batch_line_ids",
         "disbursement_list_status_filter",
+        "disbursement_list_status_filter_inkind",
         "disbursement_list_search",
     )
     def _compute_disbursement_list_lines(self):
         for rec in self:
-            rec.refugee_disbursement_line_ids = [(5, 0, 0)]
-            if (rec.list_stage or "").lower() != "disbursement":
-                rec.disbursement_list_counts_summary = ""
-                continue
+            summary, _rows = rec._build_disbursement_list_data()
+            rec.disbursement_list_counts_summary = summary
 
-            registrants = []
-            if isinstance(rec.id, int) and rec.beneficiary_list_uuid:
-                try:
-                    res = rec.get_beneficiaries(rec.id, 1, 500, "[]")
-                    rp = (res.get("response_body") or {}).get("response_payload") or {}
-                    registrants = rp.get("beneficiaries") or []
-                except Exception as exc:
-                    _logger.warning("Disbursement list registrant fetch failed: %s", exc)
+    @api.onchange("disbursement_list_status_filter_inkind")
+    def _onchange_disbursement_list_filter_inkind(self):
+        for rec in self:
+            if rec.is_inkind_program:
+                rec.disbursement_list_status_filter = rec.disbursement_list_status_filter_inkind or "all"
 
-            benefit_type, unit, mnemonic = rec._get_program_benefit_meta()
-            bridge_statuses = rec._fetch_bridge_envelope_statuses()
-            overall = "queued"
-            if (rec.disbursement_batch_status or "").lower() == "failed" or (rec.envelope_status or "").lower() == "failed":
-                overall = "failed"
-            elif bridge_statuses:
-                shipped = sum(int(s.get("number_of_disbursements_shipped") or 0) for s in bridge_statuses)
-                reconciled = sum(int(s.get("number_of_disbursements_reconciled") or 0) for s in bridge_statuses)
-                declared = sum(int(s.get("number_of_disbursements_declared") or 0) for s in bridge_statuses)
-                if declared > 0 and reconciled >= declared:
-                    overall = "reconciled"
-                elif shipped > 0:
-                    overall = "sent"
+    @api.onchange("disbursement_list_status_filter", "disbursement_list_status_filter_inkind", "disbursement_list_search")
+    def _onchange_disbursement_list_filters(self):
+        for rec in self:
+            if rec.is_inkind_program and rec.disbursement_list_status_filter_inkind:
+                rec.disbursement_list_status_filter = rec.disbursement_list_status_filter_inkind
+            summary, rows = rec._build_disbursement_list_data()
+            rec.disbursement_list_counts_summary = summary
+            rec.refugee_disbursement_line_ids = [(5, 0, 0)] + [(0, 0, row) for row in rows]
 
-            last_upd = rec.current_acted_at.strftime("%Y-%m-%d %H:%M") if rec.current_acted_at else ""
-            rows, counts = build_disbursement_list_rows(
-                registrants=registrants,
-                batch_payloads=[b.disbursements for b in rec.disbursement_batch_line_ids],
-                measurement_unit=unit,
-                benefit_type=benefit_type,
-                benefit_code_mnemonic=mnemonic,
-                overall_dispatch_status=overall,
-                last_update=last_upd,
-                status_filter=rec.disbursement_list_status_filter or "all",
-                search_query=rec.disbursement_list_search or "",
-            )
-            rec.disbursement_list_counts_summary = (
-                " | ".join(f"{k}: {v}" for k, v in counts.items()) if counts else "No records"
-            )
-            rec.refugee_disbursement_line_ids = [(0, 0, row) for row in rows]
+    def web_read(self, specification):
+        if "refugee_disbursement_line_ids" in specification:
+            LineModel = self.env["g2p.refugee.disbursement.list.line"].sudo()
+            for rec in self:
+                if isinstance(rec.id, int):
+                    _, rows = rec._build_disbursement_list_data()
+                    LineModel.search([("wizard_id", "=", rec.id)]).unlink()
+                    if rows:
+                        LineModel.create([{**row, "wizard_id": rec.id} for row in rows])
+        return super().web_read(specification)
 
     def _get_eligibility_rules_payload(self):
         self.ensure_one()

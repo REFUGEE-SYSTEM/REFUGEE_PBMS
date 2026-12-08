@@ -29,7 +29,7 @@ class TestCycleTabsAndStatusHelper(unittest.TestCase):
         self.assertIsNone(compute_percentage(-1, 10))
 
     def test_label_mappings(self):
-        self.assertEqual(format_workflow_status_label("PENDING"), "Approval pending")
+        self.assertEqual(format_workflow_status_label("PENDING"), "Waiting for Approval")
         self.assertEqual(format_workflow_status_label("APPROVED"), "Approved")
         self.assertEqual(format_workflow_status_label("REJECTED"), "Rejected")
 
