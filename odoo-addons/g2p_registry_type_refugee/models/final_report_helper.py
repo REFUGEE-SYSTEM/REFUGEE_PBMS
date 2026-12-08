@@ -99,14 +99,14 @@ def build_final_report_payload(
     unavail_reason = monitoring_payload.get("bridge_unavailable_reason")
 
     s1 = step_by_key.get("pbms_cycle") or {}
-    s2 = step_by_key.get("bridge_envelope") or {}
+    s2 = step_by_key.get("envelope_batch") or {}
 
     # Overall completion status
     if is_inkind:
         # Steps 1-6 Done means Bridge allocation/dispatch is complete (POD is external confirmation)
-        core_keys = ("pbms_cycle", "bridge_envelope", "geo_resolution", "warehouse_allocation", "agency_allocation")
+        core_keys = ("pbms_cycle", "envelope_batch", "geo_resolution", "warehouse_allocation", "agency_allocation")
     else:
-        core_keys = ("pbms_cycle", "bridge_envelope", "spar_lookup", "bank_reserve", "bank_send", "reconciliation")
+        core_keys = ("pbms_cycle", "envelope_batch", "spar_lookup", "bank_reserve", "bank_send", "reconciliation")
 
     all_core_done = all((step_by_key.get(k) or {}).get("status") == "Done" for k in core_keys)
     status_line = "Complete" if all_core_done else "In progress: figures may still change"
