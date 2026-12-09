@@ -103,13 +103,21 @@ def build_final_report_payload(
 
     # Overall completion status
     if is_inkind:
-        # Steps 1-6 Done means Bridge allocation/dispatch is complete (POD is external confirmation)
         core_keys = ("pbms_cycle", "envelope_batch", "geo_resolution", "warehouse_allocation", "agency_allocation")
+        all_core_done = all((step_by_key.get(k) or {}).get("status") == "Done" for k in core_keys)
+        s7 = step_by_key.get("delivery_pod") or {}
+        s7_status = s7.get("status")
+        if all_core_done and s7_status == "Done":
+            status_line = "Complete"
+        elif all_core_done:
+            pod_val = _row_value(s7, "sent_rows", "Deliveries confirmed") or "0 of 0"
+            status_line = f"Awaiting delivery confirmation ({pod_val})"
+        else:
+            status_line = "In progress: figures may still change"
     else:
         core_keys = ("pbms_cycle", "envelope_batch", "spar_lookup", "bank_reserve", "bank_send", "reconciliation")
-
-    all_core_done = all((step_by_key.get(k) or {}).get("status") == "Done" for k in core_keys)
-    status_line = "Complete" if all_core_done else "In progress: figures may still change"
+        all_core_done = all((step_by_key.get(k) or {}).get("status") == "Done" for k in core_keys)
+        status_line = "Complete" if all_core_done else "In progress: figures may still change"
 
     gen_time_str = format_local_time(now_utc.isoformat(), tz_name, now=now_utc)
     staff_name = str(generated_by or "Staff").strip() or "Staff"

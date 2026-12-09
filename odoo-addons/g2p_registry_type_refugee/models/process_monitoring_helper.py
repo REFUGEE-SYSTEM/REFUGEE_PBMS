@@ -279,6 +279,7 @@ def _status_tone(status: str) -> str:
         "Done": "success",
         "In progress": "warning",
         "Waiting for confirmation": "warning",
+        "Partly confirmed": "warning",
         "Needs attention": "danger",
         "Not started": "muted",
         "Not available right now": "muted",
@@ -908,7 +909,13 @@ def build_monitoring_payload(
             else (sum(int(s.get("no_of_agencies_allocated") or 0) for s in bridge_statuses) if bridge_ok else 0)
         )
         pods_raw = [s.get("no_of_pods_received") for s in bridge_statuses if s.get("no_of_pods_received") is not None] if bridge_ok else []
-        pods_received = sum(int(x) for x in pods_raw)
+        if pods_raw:
+            pods_received = sum(int(x) for x in pods_raw)
+        elif bridge_ok:
+            pods_received = int(ik.get("no_of_pods_received") or 0)
+        else:
+            pods_received = 0
+        pod_confirmed_at = ik.get("pod_confirmed_at") if bridge_ok else None
 
         area_counts: List[str] = []
         wh_counts: Dict[str, Tuple[int, float]] = {}
@@ -945,7 +952,14 @@ def build_monitoring_payload(
             s5 = "Needs attention" if ag_stuck else ("Done" if ag_alloc > 0 or str(ag_stage.get("status") or "").upper() == "PROCESSED" else ("Waiting for confirmation" if s4 == "Done" else "Not started"))
             notif_logs = bms.get("notification_log_count") if "notification_log_count" in bms else bms.get("notification_logs_count")
             s6 = "Done" if (notif_logs == 0 or s5 == "Done") else "Not started"
-            s7 = "Done" if pods_received > 0 else ("Waiting for confirmation" if s5 == "Done" else "Not started")
+            if s5 != "Done":
+                s7 = "Not started"
+            elif pods_received <= 0:
+                s7 = "Waiting for confirmation"
+            elif entitled_count > 0 and pods_received >= entitled_count:
+                s7 = "Done"
+            else:
+                s7 = "Partly confirmed"
 
         # Step 3: Locations identified
         steps.append(
@@ -1076,6 +1090,45 @@ def build_monitoring_payload(
         )
 
         # Step 7: Delivery confirmed (POD)
+        if s7 == "Not available right now":
+            s7_time_display = "Not available right now"
+            s7_timeline = ["Delivery confirmation is not available right now."]
+        elif s7 == "Not started":
+            s7_time_display = "Not started"
+            s7_timeline = ["Waiting for field agency assignment first."]
+        elif pods_received <= 0:
+            s7_time_display = "Waiting for confirmation"
+            s7_timeline = ["Waiting for proof of delivery from field agencies."]
+        elif s7 == "Partly confirmed":
+            s7_time_display = f"Partly confirmed ({_fmt_int(pods_received)} of {_fmt_int(entitled_count)})"
+            s7_timeline = [
+                f"{_fmt_int(pods_received)} of {_fmt_int(entitled_count)} deliveries confirmed so far; waiting for remaining confirmations."
+            ]
+        else:
+            s7_time_display = (
+                f"Confirmed {format_local_time(pod_confirmed_at, tz_name, now=now, include_relative=False)}"
+                if pod_confirmed_at
+                else "Confirmed"
+            )
+            s7_timeline = [
+                f"{format_short_time(pod_confirmed_at, tz_name)} - All {_fmt_int(pods_received)} of {_fmt_int(entitled_count)} deliveries confirmed."
+                if pod_confirmed_at
+                else f"All {_fmt_int(pods_received)} of {_fmt_int(entitled_count)} deliveries confirmed."
+            ]
+
+        if pods_received <= 0:
+            pod_end_sentence = (
+                f"Deliveries confirmed so far: 0 of {_fmt_int(entitled_count)}; waiting for proof of delivery from field agencies."
+            )
+        elif entitled_count > 0 and pods_received >= entitled_count:
+            pod_end_sentence = (
+                f"All {_fmt_int(entitled_count)} of {_fmt_int(entitled_count)} deliveries confirmed."
+            )
+        else:
+            pod_end_sentence = (
+                f"{_fmt_int(pods_received)} of {_fmt_int(entitled_count)} deliveries confirmed so far."
+            )
+
         steps.append(
             {
                 "number": 7,
@@ -1090,7 +1143,7 @@ def build_monitoring_payload(
                     else "Delivery confirmation is not available right now."
                 ),
                 "key_numbers": f"Deliveries confirmed: {_fmt_int(pods_received)} of {_fmt_int(entitled_count)}",
-                "time_display": "Waiting for confirmation",
+                "time_display": s7_time_display,
                 "next_hint": "" if s7 == "Done" else (bridge_unavailable_reason or "Waiting for field agencies to submit proof of delivery."),
                 "why_it_matters": "",
                 "received_rows": [
@@ -1099,10 +1152,8 @@ def build_monitoring_payload(
                 "sent_rows": [
                     {"info": "Deliveries confirmed", "meaning": "Signed or scanned proofs of delivery received", "value": f"{_fmt_int(pods_received)} of {_fmt_int(entitled_count)}"},
                 ],
-                "timeline": [
-                    "Waiting for proof of delivery from field agencies.",
-                ],
-                "technical": {"endpoint": "POST /get_disbursement_envelope_status (proof of delivery count)"},
+                "timeline": s7_timeline,
+                "technical": {"endpoint": "POST /confirm_delivery, POST /get_disbursement_monitoring_summary (proof of delivery count)"},
             }
         )
 
@@ -1111,7 +1162,7 @@ def build_monitoring_payload(
             f"PBMS sent 1 envelope covering {_fmt_int(declared_ben)} people to the Bridge.",
             f"The Bridge identified {len(geos)} settlement locations and assigned {_fmt_int(wh_alloc)} warehouses and {_fmt_int(ag_alloc)} field agencies.",
             "Partner and beneficiary messages are switched off in this demo (0 messages sent).",
-            f"Deliveries confirmed so far: {_fmt_int(pods_received)} of {_fmt_int(entitled_count)}; waiting for proof of delivery from field agencies.",
+            pod_end_sentence,
             (
                 "No failures were reported."
                 if not failed_by_category
