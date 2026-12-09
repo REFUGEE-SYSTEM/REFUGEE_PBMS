@@ -170,12 +170,14 @@ class FinalReportTests(unittest.TestCase):
             cycle_meta=self._base_cycle_meta(program_name="Refugee Women & Children Nutrition Support Program", cycle_name="Cycle 4", beneficiary_count=48, entitlement_count=13),
             envelopes=[{"envelope_id": "8d8a12f5-68fd-44b9-a843-769b94eaa789", "number_of_beneficiaries": 48, "total_disbursement_quantity": 13}],
             batch_payloads=[batch_ik],
-            bridge_statuses=[{"no_of_pods_received": 0}],
+            bridge_statuses=[{"no_of_pods_received": None}],
             bridge_monitoring_summary={
                 "in_kind_stages": {
                     "geo_resolution": {"status": "PROCESSED", "attempts": 1},
                     "warehouse_allocation": {"status": "PROCESSED", "attempts": 1},
                     "agency_allocation": {"status": "PROCESSED", "attempts": 1},
+                    "no_of_pods_received": 13,
+                    "pod_confirmed_at": "2026-12-09T06:00:00Z",
                     "areas": [
                         {"zone_large": "Madi-Okollo", "zone_small": "Rhino Camp", "beneficiaries_count": 48, "total_quantity": 13.0, "warehouse_name": "Rhino Camp Store", "agency_name": "WFP Uganda"},
                     ],
@@ -299,6 +301,48 @@ class FinalReportTests(unittest.TestCase):
             self.assertIn("11 of 22", txt)
             self.assertIn("11 payments (11,000 UGX)", txt)
             self.assertNotIn("_", txt)
+
+    def test_inkind_delivery_confirmation_states(self):
+        batch_ik = json.dumps([{"beneficiary_id": f"r{i}", "entitlement": 1} for i in range(17)] + [{"beneficiary_id": f"z{i}", "entitlement": 0} for i in range(31)])
+        for pods, expected_status in (
+            (0, "Awaiting delivery confirmation (0 of 17)"),
+            (12, "Awaiting delivery confirmation (12 of 17)"),
+            (17, "Complete"),
+        ):
+            mon_ik = pmh.build_monitoring_payload(
+                benefit_type="COMMODITY",
+                measurement_unit="kit",
+                cycle_meta=self._base_cycle_meta(program_name="Refugee Women & Children Nutrition Support Program", cycle_name="Cycle 7", beneficiary_count=48, entitlement_count=17),
+                envelopes=[{"envelope_id": "8d8a12f5-68fd-44b9-a843-769b94eaa789", "number_of_beneficiaries": 48, "total_disbursement_quantity": 17}],
+                batch_payloads=[batch_ik],
+                bridge_statuses=[{"no_of_pods_received": None}],
+                bridge_monitoring_summary={
+                    "in_kind_stages": {
+                        "geo_resolution": {"status": "PROCESSED", "attempts": 1},
+                        "warehouse_allocation": {"status": "PROCESSED", "attempts": 1},
+                        "agency_allocation": {"status": "PROCESSED", "attempts": 1},
+                        "no_of_pods_received": pods,
+                        "pod_confirmed_at": "2026-12-09T06:00:00Z" if pods > 0 else None,
+                        "areas": [
+                            {"zone_large": "Madi-Okollo", "zone_small": "Rhino Camp", "beneficiaries_count": 48, "total_quantity": 17.0, "warehouse_name": "Rhino Camp Store", "agency_name": "WFP Uganda"},
+                        ],
+                    },
+                    "notification_log_count": 0,
+                },
+                user_tz="Asia/Kolkata",
+                now=self.now,
+            )
+            rep_ik = frh.build_final_report_payload(
+                monitoring_payload=mon_ik,
+                cycle_meta=self._base_cycle_meta(program_name="Refugee Women & Children Nutrition Support Program", cycle_name="Cycle 7", beneficiary_count=48),
+                generated_by="Administrator",
+                user_tz="Asia/Kolkata",
+                now=self.now,
+            )
+            self.assertEqual(rep_ik["status_line"], expected_status)
+            html_doc = frh.render_final_report_html(rep_ik)
+            frh.assert_final_report_clean(rep_ik, html_doc)
+            self.assertIn(f"{pods} of 17", html_doc)
 
 
 if __name__ == "__main__":

@@ -349,6 +349,41 @@ class ProcessMonitoringV2Tests(unittest.TestCase):
             self.assertEqual(st["tone"], "muted")
         self._assert_language_clean(pmh.render_monitoring_html(down_payload))
 
+    def test_inkind_delivery_confirmation_states(self):
+        batch = json.dumps([{"beneficiary_id": f"e{i}", "entitlement": 1} for i in range(17)] + [{"beneficiary_id": f"z{i}", "entitlement": 0} for i in range(31)])
+        for pods, exp_status, exp_time, exp_sentence in (
+            (0, "Waiting for confirmation", "Waiting for confirmation", "waiting for proof of delivery from field agencies"),
+            (12, "Partly confirmed", "Partly confirmed (12 of 17)", "12 of 17 deliveries confirmed so far."),
+            (17, "Done", "Confirmed ", "All 17 of 17 deliveries confirmed."),
+        ):
+            payload = pmh.build_monitoring_payload(
+                benefit_type="COMMODITY",
+                measurement_unit="kit",
+                cycle_meta={"cycle_id": 7, "cycle_name": "Cycle 7", "approval_status": "APPROVED", "eligibility_status": "complete", "entitlement_status": "complete", "envelope_status": "complete", "batch_status": "complete", "beneficiary_count": 48, "entitlement_count": 17},
+                envelopes=[{"envelope_id": "8d8a12f5-68fd-44b9-a843-769b94eaa789", "number_of_beneficiaries": 48, "total_disbursement_quantity": 17}],
+                batch_payloads=[batch],
+                bridge_statuses=[{"no_of_pods_received": None}],
+                bridge_monitoring_summary={
+                    "in_kind_stages": {
+                        "geo_resolution": {"status": "PROCESSED", "attempts": 1},
+                        "warehouse_allocation": {"status": "PROCESSED", "attempts": 1},
+                        "agency_allocation": {"status": "PROCESSED", "attempts": 1},
+                        "no_of_pods_received": pods,
+                        "pod_confirmed_at": "2026-12-09T06:00:00Z" if pods > 0 else None,
+                        "areas": [{"zone_large": "Madi-Okollo", "zone_small": "Rhino Camp", "beneficiaries_count": 48, "total_quantity": 17.0, "warehouse_name": "Rhino Camp Store", "agency_name": "WFP Uganda"}],
+                    },
+                    "notification_log_count": 0,
+                },
+                user_tz="Asia/Kolkata",
+            )
+            step7 = payload["steps"][6]
+            self.assertEqual(step7["status"], exp_status)
+            self.assertIn(exp_time, step7["time_display"])
+            self.assertIn(exp_sentence, " ".join(payload["end_report"]["sentences"]))
+            if pods == 17:
+                self.assertIn("IST", step7["time_display"])
+            self._assert_language_clean(pmh.render_monitoring_html(payload))
+
 
 if __name__ == "__main__":
     unittest.main()
