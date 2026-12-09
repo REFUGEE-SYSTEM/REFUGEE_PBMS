@@ -17,6 +17,7 @@ from .config import Settings
 from .controllers import (
     BeneficiarySearchController,
     DisbursementController,
+    ProgramController,
     SummaryController,
 )
 from .services import (
@@ -41,6 +42,7 @@ class Initializer(BaseInitializer):
         SummaryController().post_init()
         DisbursementController().post_init()
         BeneficiarySearchController().post_init()
+        ProgramController().post_init()
 
     def init_db(self):
         if _config.db_datasource:
