@@ -384,6 +384,87 @@ class ProcessMonitoringV2Tests(unittest.TestCase):
                 self.assertIn("IST", step7["time_display"])
             self._assert_language_clean(pmh.render_monitoring_html(payload))
 
+    def test_step6_partner_messages_skipped_waiting_and_sent(self):
+        batch = json.dumps([{"beneficiary_id": f"e{i}", "entitlement": 1} for i in range(17)])
+        base_meta = {"cycle_id": 7, "cycle_name": "Cycle 7", "approval_status": "APPROVED", "eligibility_status": "complete", "entitlement_status": "complete", "envelope_status": "complete", "batch_status": "complete", "beneficiary_count": 48, "entitlement_count": 17}
+        base_env = [{"envelope_id": "8d8a12f5-68fd-44b9-a843-769b94eaa789", "number_of_beneficiaries": 48, "total_disbursement_quantity": 17}]
+
+        # 1) Suppressed (PROCESSED + 0 logs) -> Skipped in demo (muted)
+        p_skip = pmh.build_monitoring_payload(
+            benefit_type="COMMODITY",
+            measurement_unit="kit",
+            cycle_meta=base_meta,
+            envelopes=base_env,
+            batch_payloads=[batch],
+            bridge_statuses=[{"no_of_pods_received": None}],
+            bridge_monitoring_summary={
+                "in_kind_stages": {
+                    "geo_resolution": {"status": "PROCESSED", "attempts": 1},
+                    "warehouse_allocation": {"status": "PROCESSED", "attempts": 1},
+                    "agency_allocation": {"status": "PROCESSED", "attempts": 1},
+                    "no_of_pods_received": 17,
+                    "pod_confirmed_at": "2026-12-09T09:40:00Z",
+                    "areas": [{"zone_large": "Madi-Okollo", "zone_small": "Rhino Camp", "beneficiaries_count": 48, "total_quantity": 17.0, "warehouse_name": "Rhino Camp Store", "agency_name": "WFP Uganda", "warehouse_notification_status": "PROCESSED", "agency_notification_status": "PROCESSED"}],
+                },
+                "notification_log_count": 0,
+            },
+            user_tz="Asia/Kolkata",
+        )
+        s6_skip = p_skip["steps"][5]
+        self.assertEqual(s6_skip["status"], "Skipped in demo")
+        self.assertEqual(s6_skip["tone"], "muted")
+        self.assertEqual(s6_skip["time_display"], "Skipped (notifications switched off)")
+        self._assert_language_clean(pmh.render_monitoring_html(p_skip))
+
+        # 2) Pending (PENDING + 0 logs) -> Waiting (warning), NOT Skipped
+        p_wait = pmh.build_monitoring_payload(
+            benefit_type="COMMODITY",
+            measurement_unit="kit",
+            cycle_meta=base_meta,
+            envelopes=base_env,
+            batch_payloads=[batch],
+            bridge_statuses=[{"no_of_pods_received": None}],
+            bridge_monitoring_summary={
+                "in_kind_stages": {
+                    "geo_resolution": {"status": "PROCESSED", "attempts": 1},
+                    "warehouse_allocation": {"status": "PROCESSED", "attempts": 1},
+                    "agency_allocation": {"status": "PROCESSED", "attempts": 1},
+                    "no_of_pods_received": 0,
+                    "areas": [{"zone_large": "Madi-Okollo", "zone_small": "Rhino Camp", "beneficiaries_count": 48, "total_quantity": 17.0, "warehouse_name": "Rhino Camp Store", "agency_name": "WFP Uganda", "warehouse_notification_status": "PENDING", "agency_notification_status": "PENDING"}],
+                },
+                "notification_log_count": 0,
+            },
+            user_tz="Asia/Kolkata",
+        )
+        s6_wait = p_wait["steps"][5]
+        self.assertEqual(s6_wait["status"], "Waiting")
+        self.assertEqual(s6_wait["tone"], "warning")
+
+        # 3) Really sent (notif_log_count > 0) -> Done (success)
+        p_sent = pmh.build_monitoring_payload(
+            benefit_type="COMMODITY",
+            measurement_unit="kit",
+            cycle_meta=base_meta,
+            envelopes=base_env,
+            batch_payloads=[batch],
+            bridge_statuses=[{"no_of_pods_received": None}],
+            bridge_monitoring_summary={
+                "in_kind_stages": {
+                    "geo_resolution": {"status": "PROCESSED", "attempts": 1},
+                    "warehouse_allocation": {"status": "PROCESSED", "attempts": 1},
+                    "agency_allocation": {"status": "PROCESSED", "attempts": 1},
+                    "no_of_pods_received": 17,
+                    "areas": [{"zone_large": "Madi-Okollo", "zone_small": "Rhino Camp", "beneficiaries_count": 48, "total_quantity": 17.0, "warehouse_name": "Rhino Camp Store", "agency_name": "WFP Uganda", "warehouse_notification_status": "PROCESSED", "agency_notification_status": "PROCESSED"}],
+                },
+                "notification_log_count": 6,
+            },
+            user_tz="Asia/Kolkata",
+        )
+        s6_sent = p_sent["steps"][5]
+        self.assertEqual(s6_sent["status"], "Done")
+        self.assertEqual(s6_sent["tone"], "success")
+        self.assertIn("6 messages sent", s6_sent["key_numbers"])
+
 
 if __name__ == "__main__":
     unittest.main()

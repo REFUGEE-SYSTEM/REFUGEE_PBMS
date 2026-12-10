@@ -279,8 +279,10 @@ def _status_tone(status: str) -> str:
         "Done": "success",
         "In progress": "warning",
         "Waiting for confirmation": "warning",
+        "Waiting": "warning",
         "Partly confirmed": "warning",
         "Needs attention": "danger",
+        "Skipped in demo": "muted",
         "Not started": "muted",
         "Not available right now": "muted",
     }.get(status, "muted")
@@ -940,6 +942,7 @@ def build_monitoring_payload(
         for cat, cnt in (bms.get("failure_categories") or {}).items():
             failed_by_category[cat] = failed_by_category.get(cat, 0) + int(cnt or 0)
 
+        notif_logs_int = 0
         has_ik_feed = bool(ik) or bool(bridge_statuses)
         if bridge_unavailable_reason or (envelopes and not has_ik_feed):
             s3 = s4 = s5 = s6 = s7 = "Not available right now"
@@ -951,7 +954,24 @@ def build_monitoring_payload(
             s4 = "Needs attention" if wh_stuck else ("Done" if wh_alloc > 0 or str(wh_stage.get("status") or "").upper() == "PROCESSED" else ("Waiting for confirmation" if s3 == "Done" else "Not started"))
             s5 = "Needs attention" if ag_stuck else ("Done" if ag_alloc > 0 or str(ag_stage.get("status") or "").upper() == "PROCESSED" else ("Waiting for confirmation" if s4 == "Done" else "Not started"))
             notif_logs = bms.get("notification_log_count") if "notification_log_count" in bms else bms.get("notification_logs_count")
-            s6 = "Done" if (notif_logs == 0 or s5 == "Done") else "Not started"
+            notif_logs_int = int(notif_logs or 0)
+            notif_statuses = []
+            for src in (ik_areas if ik_areas else geos):
+                for nk in ("warehouse_notification_status", "agency_notification_status"):
+                    nv = str(src.get(nk) or "").strip().upper()
+                    if nv and nv != "NOT_APPLICABLE":
+                        notif_statuses.append(nv)
+
+            if s5 != "Done":
+                s6 = "Not started"
+            elif notif_logs_int > 0:
+                s6 = "Done"
+            elif any(st == "PENDING" for st in notif_statuses):
+                s6 = "Waiting"
+            elif not notif_statuses or all(st == "PROCESSED" for st in notif_statuses):
+                s6 = "Skipped in demo"
+            else:
+                s6 = "Waiting"
             if s5 != "Done":
                 s7 = "Not started"
             elif pods_received <= 0:
@@ -1061,7 +1081,36 @@ def build_monitoring_payload(
             }
         )
 
-        # Step 6: Partner messages (notifications switched off in demo)
+        # Step 6: Partner messages
+        if s6 == "Done":
+            s6_summary = f"Messages to partners: {_fmt_int(notif_logs_int)} sent."
+            s6_key_numbers = f"{_fmt_int(notif_logs_int)} messages sent"
+            s6_time_display = f"Completed {format_local_time(ag_ts, tz_name, now=now)}"
+            s6_next_hint = ""
+            s6_sent_val = f"{_fmt_int(notif_logs_int)} messages sent"
+            s6_timeline = [f"{format_short_time(ag_ts, tz_name)} - {_fmt_int(notif_logs_int)} partner messages sent."]
+        elif s6 == "Waiting":
+            s6_summary = "Partner messages are queued and waiting to be sent."
+            s6_key_numbers = "0 messages sent (waiting)"
+            s6_time_display = "Waiting for partner messages to be sent"
+            s6_next_hint = bridge_unavailable_reason or "Waiting for partner notifications to be dispatched."
+            s6_sent_val = "0 messages sent (waiting)"
+            s6_timeline = [f"{format_short_time(ag_ts, tz_name)} - Partner notifications pending dispatch."]
+        elif s6 == "Skipped in demo":
+            s6_summary = "Messages to partners: none sent (notifications are switched off in this demo)."
+            s6_key_numbers = "0 messages sent (switched off)"
+            s6_time_display = "Skipped (notifications switched off)"
+            s6_next_hint = ""
+            s6_sent_val = "0 messages sent (notifications are switched off)"
+            s6_timeline = [f"{format_short_time(ag_ts, tz_name)} - Notification step skipped (demo suppression active)."]
+        else:
+            s6_summary = "Messages to partners: not started."
+            s6_key_numbers = "0 messages sent"
+            s6_time_display = "Not started"
+            s6_next_hint = bridge_unavailable_reason or "Waiting for field agency assignment first."
+            s6_sent_val = "0 messages sent"
+            s6_timeline = ["Waiting for field agency assignment first."]
+
         steps.append(
             {
                 "number": 6,
@@ -1070,22 +1119,24 @@ def build_monitoring_payload(
                 "help": "",
                 "status": s6,
                 "tone": _status_tone(s6),
-                "summary": "Messages to partners: none sent (notifications are switched off in this demo).",
-                "key_numbers": "0 messages sent (switched off)",
-                "time_display": f"Completed {format_local_time(ag_ts, tz_name, now=now)}" if s6 == "Done" else "Not started",
-                "next_hint": "" if s6 == "Done" else "Notifications are switched off in this demo.",
-                "why_it_matters": "Even though 3 warehouses, 3 agencies, and 48 beneficiaries are marked ready internally, no SMS or email messages were sent because demo notifications are turned off.",
+                "summary": s6_summary,
+                "key_numbers": s6_key_numbers,
+                "time_display": s6_time_display,
+                "next_hint": s6_next_hint,
+                "why_it_matters": (
+                    f"Even though {_fmt_int(wh_alloc)} warehouses, {_fmt_int(ag_alloc)} agencies, and {_fmt_int(registrants_count)} beneficiaries are marked ready internally, no SMS or email messages were sent because demo notifications are turned off."
+                    if s6 == "Skipped in demo"
+                    else ""
+                ),
                 "received_rows": [
                     {"info": "Assigned partners", "meaning": "Warehouses and agencies ready for notification", "value": f"{_fmt_int(wh_alloc)} warehouses, {_fmt_int(ag_alloc)} agencies"},
-                    {"info": "Contact details", "meaning": "Partner and beneficiary contact channels", "value": "Suppressed in demo mode (not sent)"},
+                    {"info": "Contact details", "meaning": "Partner and beneficiary contact channels", "value": "Suppressed in demo mode (not sent)" if s6 == "Skipped in demo" else "Partner contact channels"},
                 ],
                 "sent_rows": [
-                    {"info": "Messages to partners", "meaning": "Actual notifications dispatched", "value": "0 messages sent (notifications are switched off)"},
+                    {"info": "Messages to partners", "meaning": "Actual notifications dispatched", "value": s6_sent_val},
                 ],
-                "timeline": [
-                    f"{format_short_time(ag_ts, tz_name)} - Notification step skipped (demo suppression active).",
-                ],
-                "technical": {"flag": "SUPPRESS_NOTIFICATIONS=true", "table": "notification_logs (0 rows)"},
+                "timeline": s6_timeline,
+                "technical": {"flag": "SUPPRESS_NOTIFICATIONS=true", "table": f"notification_logs ({_fmt_int(notif_logs_int)} rows)"},
             }
         )
 
@@ -1170,10 +1221,10 @@ def build_monitoring_payload(
             ),
         ]
 
-    # Ensure only the FIRST non-Done step shows a "Next:" hint
+    # Ensure only the FIRST non-Done (and non-Skipped) step shows a "Next:" hint
     saw_first_active = False
     for st in steps:
-        if st["status"] == "Done":
+        if st["status"] in ("Done", "Skipped in demo"):
             st["next_hint"] = ""
         elif not saw_first_active:
             saw_first_active = True
