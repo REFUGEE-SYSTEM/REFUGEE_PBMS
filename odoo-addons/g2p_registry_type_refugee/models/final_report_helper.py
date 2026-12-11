@@ -115,9 +115,10 @@ def build_final_report_payload(
         else:
             status_line = "In progress: figures may still change"
     else:
-        core_keys = ("pbms_cycle", "envelope_batch", "spar_lookup", "bank_reserve", "bank_send", "reconciliation")
+        core_keys = ("pbms_cycle", "envelope_batch", "spar_lookup", "bank_reserve", "bank_send")
         all_core_done = all((step_by_key.get(k) or {}).get("status") == "Done" for k in core_keys)
-        status_line = "Complete" if all_core_done else "In progress: figures may still change"
+        s6_status = (step_by_key.get("reconciliation") or {}).get("status")
+        status_line = "Complete" if (all_core_done and s6_status in ("Done", "Nothing to reconcile")) else "In progress: figures may still change"
 
     gen_time_str = format_local_time(now_utc.isoformat(), tz_name, now=now_utc)
     staff_name = str(generated_by or "Staff").strip() or "Staff"
