@@ -84,15 +84,15 @@ read_port() {
 PBMS_PORT="$(read_port "$ROOT_DIR/Refugee-PBMS/.env" PBMS_ODOO_PORT 8369)"
 SPAR_PORT="$(read_port "$ROOT_DIR/Refugee-SPAR/.env" SPAR_MAPPER_PORT 8390)"
 BRIDGE_PORT="$(read_port "$ROOT_DIR/Refugee-G2P-Bridge/.env" BRIDGE_API_PORT 8395)"
-DASH_REG_PORT="$(read_port "$ROOT_DIR/Refugee-Dashboard/.env" DASHBOARD_REGISTRY_PORT 8481)"
-DASH_BENE_PORT="$(read_port "$ROOT_DIR/Refugee-Dashboard/.env" DASHBOARD_PBMS_PORT 8482)"
-DASH_BR_PORT="$(read_port "$ROOT_DIR/Refugee-Dashboard/.env" DASHBOARD_BRIDGE_PORT 8483)"
+DASH_REG_PORT="$(read_port "$ROOT_DIR/Refugee-Dashboard/.env" REGISTRY_DASHBOARD_PORT 8481)"
+DASH_BENE_PORT="$(read_port "$ROOT_DIR/Refugee-Dashboard/.env" PBMS_DASHBOARD_PORT 8482)"
+DASH_BR_PORT="$(read_port "$ROOT_DIR/Refugee-Dashboard/.env" BRIDGE_DASHBOARD_PORT 8483)"
 
 check_http() {
   local name="$1" url="$2" fix="$3"
   local code
   code="$(env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY -u all_proxy -u ALL_PROXY \
-    curl -s -o /dev/null -w '%{http_code}' --max-time 5 "$url" || echo 000)"
+    curl -sL -o /dev/null -w '%{http_code}' --max-time 5 "$url" || echo 000)"
   if [[ "$code" == "200" ]]; then
     rec PASS "$name" "HTTP 200 ($url)"
   else
