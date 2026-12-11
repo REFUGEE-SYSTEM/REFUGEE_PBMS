@@ -41,6 +41,36 @@ for r in Refugee-Registry Refugee-SPAR Refugee-G2P-Bridge Refugee-PBMS Refugee-D
   fi
 done
 
+# Sync cross-repo local credentials silently (never print secrets)
+python3 - "$ROOT_DIR" <<'PY'
+import os, sys
+
+root = sys.argv[1]
+reg_env = os.path.join(root, "Refugee-Registry", ".env")
+pbms_env = os.path.join(root, "Refugee-PBMS", ".env")
+if os.path.isfile(reg_env) and os.path.isfile(pbms_env):
+    kc_pw = None
+    with open(reg_env, encoding="utf-8") as f:
+        for line in f:
+            if line.startswith("REFUGEE_KEYCLOAK_ADMIN_PASSWORD="):
+                kc_pw = line.split("=", 1)[1].strip()
+    if kc_pw and kc_pw != "CHANGE_ME":
+        with open(pbms_env, encoding="utf-8") as f:
+            lines = f.readlines()
+        out = []
+        found = False
+        for line in lines:
+            if line.startswith("PBMS_KEYCLOAK_ADMIN_PASSWORD="):
+                out.append(f"PBMS_KEYCLOAK_ADMIN_PASSWORD={kc_pw}\n")
+                found = True
+            else:
+                out.append(line)
+        if not found:
+            out.append(f"PBMS_KEYCLOAK_ADMIN_PASSWORD={kc_pw}\n")
+        with open(pbms_env, "w", encoding="utf-8") as f:
+            f.writelines(out)
+PY
+
 # 2. Bring up stacks in dependency order
 for r in Refugee-Registry Refugee-SPAR Refugee-G2P-Bridge Refugee-PBMS Refugee-Dashboard; do
   run_step "up ($r)" "cd $ROOT_DIR/$r && bash scripts/up.sh" \
