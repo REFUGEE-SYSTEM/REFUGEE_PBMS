@@ -158,7 +158,7 @@ fi
 
 if docker inspect "$SPAR_PG" >/dev/null 2>&1; then
   spar_cnt="$(docker exec "$SPAR_PG" psql -U "$SPAR_DB_USER" -d "$SPAR_DB_NAME" -Atc \
-    "SELECT COUNT(*) FROM df_id_fa_mapping;" 2>/dev/null || echo 0)"
+    "SELECT COUNT(*) FROM id_fa_mappings WHERE active = true;" 2>/dev/null || echo 0)"
   if [[ "${spar_cnt:-0}" -ge 1 ]]; then
     rec PASS "db:spar-demo-accounts" "${spar_cnt} account mapping(s) present"
   else
