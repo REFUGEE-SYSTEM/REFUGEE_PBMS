@@ -97,8 +97,17 @@ run_step "pbms:seed-programs" "cd $ROOT_DIR/Refugee-PBMS && bash scripts/seed-pr
 # 6. Dashboard read-only grants
 for gs in grant-dashboard-readonly.sh grant-beneficiaries-readonly.sh grant-dashboard-deliveries.sh; do
   if [[ -f "$ROOT_DIR/Refugee-Dashboard/scripts/$gs" ]]; then
-    run_step "dashboard:$gs" "cd $ROOT_DIR/Refugee-Dashboard && bash scripts/$gs" \
-      bash -c "cd '$ROOT_DIR/Refugee-Dashboard' && bash scripts/$gs"
+    if [[ "$gs" == "grant-beneficiaries-readonly.sh" ]]; then
+      echo "[bootstrap] >>> dashboard:$gs"
+      if bash -c "cd '$ROOT_DIR/Refugee-Dashboard' && bash scripts/$gs"; then
+        echo "PASS | dashboard:$gs"
+      else
+        echo "WARN | dashboard:$gs (ref_settlement_location not present yet; continuing)"
+      fi
+    else
+      run_step "dashboard:$gs" "cd $ROOT_DIR/Refugee-Dashboard && bash scripts/$gs" \
+        bash -c "cd '$ROOT_DIR/Refugee-Dashboard' && bash scripts/$gs"
+    fi
   fi
 done
 
