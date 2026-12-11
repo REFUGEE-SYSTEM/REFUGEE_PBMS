@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# One-command idempotent setup across all 6 Refugee-Project repos.
+# Safe to run twice. Prints no secrets.
+# Usage: bash scripts/bootstrap.sh [--root <project-parent-dir>]
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PBMS_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
+ROOT_DIR="$(cd "$PBMS_DIR/.." && pwd)"
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --root) ROOT_DIR="$2"; shift 2 ;;
+    -h|--help)
+      echo "Usage: bash scripts/bootstrap.sh [--root <project-parent-dir>]"
+      exit 0
+      ;;
+    *) echo "Unknown option: $1" >&2; exit 2 ;;
+  esac
+done
+
+run_step() {
+  local label="$1" fix="$2"
+  shift 2
+  echo "[bootstrap] >>> $label"
+  if "$@"; then
+    echo "PASS | $label"
+  else
+    echo "FAIL | $label" >&2
+    echo "     | Fix: $fix" >&2
+    exit 1
+  fi
+}
+
+# 1. Env files
+for r in Refugee-Registry Refugee-SPAR Refugee-G2P-Bridge Refugee-PBMS Refugee-Dashboard; do
+  if [[ -f "$ROOT_DIR/$r/scripts/init-env.sh" ]]; then
+    run_step "init-env ($r)" "cd $ROOT_DIR/$r && bash scripts/init-env.sh" \
+      bash -c "cd '$ROOT_DIR/$r' && bash scripts/init-env.sh"
+  fi
+done
+
+# 2. Bring up stacks in dependency order
+for r in Refugee-Registry Refugee-SPAR Refugee-G2P-Bridge Refugee-PBMS Refugee-Dashboard; do
+  run_step "up ($r)" "cd $ROOT_DIR/$r && bash scripts/up.sh" \
+    bash -c "cd '$ROOT_DIR/$r' && bash scripts/up.sh"
+done
+
+# 3. Seed Bridge treasury account & delivery summary view
+run_step "bridge:seed-demo" "cd $ROOT_DIR/Refugee-G2P-Bridge && bash scripts/seed-demo.sh" \
+  bash -c "cd '$ROOT_DIR/Refugee-G2P-Bridge' && bash scripts/seed-demo.sh"
+
+if [[ -f "$ROOT_DIR/Refugee-G2P-Bridge/scripts/create-delivery-confirmations-summary-view.sh" ]]; then
+  run_step "bridge:delivery-summary-view" "cd $ROOT_DIR/Refugee-G2P-Bridge && bash scripts/create-delivery-confirmations-summary-view.sh" \
+    bash -c "cd '$ROOT_DIR/Refugee-G2P-Bridge' && bash scripts/create-delivery-confirmations-summary-view.sh"
+fi
+
+# 4. Seed SPAR demo accounts
+run_step "spar:seed-demo" "cd $ROOT_DIR/Refugee-SPAR && bash scripts/seed-demo.sh" \
+  bash -c "cd '$ROOT_DIR/Refugee-SPAR' && bash scripts/seed-demo.sh"
+
+# 5. Seed PBMS programmes + Uganda master data + sponsor bank configuration
+run_step "pbms:seed-programs" "cd $ROOT_DIR/Refugee-PBMS && bash scripts/seed-programs.sh" \
+  bash -c "cd '$ROOT_DIR/Refugee-PBMS' && bash scripts/seed-programs.sh"
+
+# 6. Dashboard read-only grants
+for gs in grant-dashboard-readonly.sh grant-beneficiaries-readonly.sh grant-dashboard-deliveries.sh; do
+  if [[ -f "$ROOT_DIR/Refugee-Dashboard/scripts/$gs" ]]; then
+    run_step "dashboard:$gs" "cd $ROOT_DIR/Refugee-Dashboard && bash scripts/$gs" \
+      bash -c "cd '$ROOT_DIR/Refugee-Dashboard' && bash scripts/$gs"
+  fi
+done
+
+# 7. Final environment diagnose
+run_step "diagnose-environment" "bash $PBMS_DIR/scripts/diagnose-environment.sh --root $ROOT_DIR" \
+  bash "$PBMS_DIR/scripts/diagnose-environment.sh" --root "$ROOT_DIR"
+
+echo "[bootstrap] All steps completed cleanly."
