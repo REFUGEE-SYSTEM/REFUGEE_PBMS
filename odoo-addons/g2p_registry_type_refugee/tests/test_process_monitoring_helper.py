@@ -384,6 +384,219 @@ class ProcessMonitoringV2Tests(unittest.TestCase):
                 self.assertIn("IST", step7["time_display"])
             self._assert_language_clean(pmh.render_monitoring_html(payload))
 
+    def test_step6_partner_messages_skipped_waiting_and_sent(self):
+        batch = json.dumps([{"beneficiary_id": f"e{i}", "entitlement": 1} for i in range(17)])
+        base_meta = {"cycle_id": 7, "cycle_name": "Cycle 7", "approval_status": "APPROVED", "eligibility_status": "complete", "entitlement_status": "complete", "envelope_status": "complete", "batch_status": "complete", "beneficiary_count": 48, "entitlement_count": 17}
+        base_env = [{"envelope_id": "8d8a12f5-68fd-44b9-a843-769b94eaa789", "number_of_beneficiaries": 48, "total_disbursement_quantity": 17}]
+
+        # 1) Suppressed (PROCESSED + 0 logs) -> Skipped in demo (muted)
+        p_skip = pmh.build_monitoring_payload(
+            benefit_type="COMMODITY",
+            measurement_unit="kit",
+            cycle_meta=base_meta,
+            envelopes=base_env,
+            batch_payloads=[batch],
+            bridge_statuses=[{"no_of_pods_received": None}],
+            bridge_monitoring_summary={
+                "in_kind_stages": {
+                    "geo_resolution": {"status": "PROCESSED", "attempts": 1},
+                    "warehouse_allocation": {"status": "PROCESSED", "attempts": 1},
+                    "agency_allocation": {"status": "PROCESSED", "attempts": 1},
+                    "no_of_pods_received": 17,
+                    "pod_confirmed_at": "2026-12-09T09:40:00Z",
+                    "areas": [{"zone_large": "Madi-Okollo", "zone_small": "Rhino Camp", "beneficiaries_count": 48, "total_quantity": 17.0, "warehouse_name": "Rhino Camp Store", "agency_name": "WFP Uganda", "warehouse_notification_status": "PROCESSED", "agency_notification_status": "PROCESSED"}],
+                },
+                "notification_log_count": 0,
+            },
+            user_tz="Asia/Kolkata",
+        )
+        s6_skip = p_skip["steps"][5]
+        self.assertEqual(s6_skip["status"], "Skipped in demo")
+        self.assertEqual(s6_skip["tone"], "muted")
+        self.assertEqual(s6_skip["time_display"], "Skipped (notifications switched off)")
+        self._assert_language_clean(pmh.render_monitoring_html(p_skip))
+
+        # 2) Pending (PENDING + 0 logs) -> Waiting (warning), NOT Skipped
+        p_wait = pmh.build_monitoring_payload(
+            benefit_type="COMMODITY",
+            measurement_unit="kit",
+            cycle_meta=base_meta,
+            envelopes=base_env,
+            batch_payloads=[batch],
+            bridge_statuses=[{"no_of_pods_received": None}],
+            bridge_monitoring_summary={
+                "in_kind_stages": {
+                    "geo_resolution": {"status": "PROCESSED", "attempts": 1},
+                    "warehouse_allocation": {"status": "PROCESSED", "attempts": 1},
+                    "agency_allocation": {"status": "PROCESSED", "attempts": 1},
+                    "no_of_pods_received": 0,
+                    "areas": [{"zone_large": "Madi-Okollo", "zone_small": "Rhino Camp", "beneficiaries_count": 48, "total_quantity": 17.0, "warehouse_name": "Rhino Camp Store", "agency_name": "WFP Uganda", "warehouse_notification_status": "PENDING", "agency_notification_status": "PENDING"}],
+                },
+                "notification_log_count": 0,
+            },
+            user_tz="Asia/Kolkata",
+        )
+        s6_wait = p_wait["steps"][5]
+        self.assertEqual(s6_wait["status"], "Waiting")
+        self.assertEqual(s6_wait["tone"], "warning")
+
+        # 3) Really sent (notif_log_count > 0) -> Done (success)
+        p_sent = pmh.build_monitoring_payload(
+            benefit_type="COMMODITY",
+            measurement_unit="kit",
+            cycle_meta=base_meta,
+            envelopes=base_env,
+            batch_payloads=[batch],
+            bridge_statuses=[{"no_of_pods_received": None}],
+            bridge_monitoring_summary={
+                "in_kind_stages": {
+                    "geo_resolution": {"status": "PROCESSED", "attempts": 1},
+                    "warehouse_allocation": {"status": "PROCESSED", "attempts": 1},
+                    "agency_allocation": {"status": "PROCESSED", "attempts": 1},
+                    "no_of_pods_received": 17,
+                    "areas": [{"zone_large": "Madi-Okollo", "zone_small": "Rhino Camp", "beneficiaries_count": 48, "total_quantity": 17.0, "warehouse_name": "Rhino Camp Store", "agency_name": "WFP Uganda", "warehouse_notification_status": "PROCESSED", "agency_notification_status": "PROCESSED"}],
+                },
+                "notification_log_count": 6,
+            },
+            user_tz="Asia/Kolkata",
+        )
+        s6_sent = p_sent["steps"][5]
+        self.assertEqual(s6_sent["status"], "Done")
+        self.assertEqual(s6_sent["tone"], "success")
+        self.assertIn("6 messages sent", s6_sent["key_numbers"])
+
+    def test_step2_stuck_processing_and_step3_spar_unreachable(self):
+        """Step 2 stuck in processing while envelopes exist shows Needs attention; Step 3 distinguishes SPAR unreachable."""
+        from datetime import datetime, timezone
+        now = datetime(2026, 12, 11, 5, 30, tzinfo=timezone.utc)
+        payload = pmh.build_monitoring_payload(
+            benefit_type="CASH_DIGITAL",
+            measurement_unit="UGX",
+            cycle_meta={
+                "program_name": "Refugee Individual Cash Assistance Program",
+                "cycle_name": "Cycle 4",
+                "approval_status": "APPROVED",
+                "eligibility_status": "complete",
+                "entitlement_status": "complete",
+                "envelope_status": "processing",
+                "batch_status": "processing",
+                "beneficiary_count": 73,
+                "entitlement_count": 22,
+                "last_update": "2026-12-11T05:10:00Z",
+            },
+            envelopes=[{"envelope_id": "env-s2-stuck-1", "number_of_beneficiaries": 73, "total_disbursement_quantity": 22000.0}],
+            batch_payloads=[[{"entitlement": 1000.0}] * 22 + [{"entitlement": 0.0}] * 51],
+            bridge_statuses=[{"funds_available_with_bank": "PENDING_CHECK"}],
+            bridge_monitoring_summary={
+                "cash_stages": {
+                    "account_lookup": {"status": "FAILED", "attempts": 3, "latest_error_code": "SPAR_CONNECT_TIMEOUT"},
+                    "funds_check": {"status": "PENDING_CHECK", "attempts": 0},
+                    "funds_block": {"status": "PENDING_CHECK", "attempts": 0},
+                    "dispatch": {"status": "PENDING", "attempts": 0},
+                    "bank_response": {"shipped_count": 0, "reconciled_with_statement_count": 0, "reversed_count": 0},
+                },
+                "spar_lookup": {"entitled_total": 22, "entitled_resolved": 0, "entitled_unresolved": 22},
+            },
+            user_tz="Asia/Kolkata",
+            now=now,
+        )
+        pmh.assert_no_pii_in_payload(payload)
+        s2 = payload["steps"][1]
+        self.assertEqual(s2["status"], "Needs attention")
+        self.assertEqual(s2["tone"], "danger")
+        self.assertIn("processing", s2["summary"])
+        s3 = payload["steps"][2]
+        self.assertEqual(s3["status"], "Needs attention")
+        self.assertIn("SPAR could not be reached", s3["summary"])
+
+    def test_step4_missing_bank_config_and_zero_accounts_step3_step5_step6(self):
+        """Missing sponsor bank shows clear setup message; 0 SPAR accounts gives plain Step 3/5/6 messages."""
+        from datetime import datetime, timezone
+        now = datetime(2026, 12, 11, 5, 30, tzinfo=timezone.utc)
+        # Case A: Step 4 stuck at 0 attempts with unconfigured sponsor bank
+        p_nobank = pmh.build_monitoring_payload(
+            benefit_type="CASH_DIGITAL",
+            measurement_unit="UGX",
+            cycle_meta={
+                "program_name": "Refugee Individual Cash Assistance Program",
+                "cycle_name": "Cycle 5",
+                "approval_status": "APPROVED",
+                "eligibility_status": "complete",
+                "entitlement_status": "complete",
+                "envelope_status": "complete",
+                "batch_status": "complete",
+                "beneficiary_count": 73,
+                "entitlement_count": 22,
+                "last_update": "2026-12-11T05:00:00Z",
+            },
+            envelopes=[{"envelope_id": "env-nobank-1", "number_of_beneficiaries": 73, "total_disbursement_quantity": 22000.0}],
+            batch_payloads=[[{"entitlement": 1000.0}] * 22 + [{"entitlement": 0.0}] * 51],
+            bridge_statuses=[{"funds_available_with_bank": "CHECK_IN_PROGRESS", "funds_available_attempts": 0}],
+            bridge_monitoring_summary={
+                "cash_stages": {
+                    "account_lookup": {"status": "PROCESSED", "attempts": 1},
+                    "funds_check": {"status": "CHECK_IN_PROGRESS", "attempts": 0, "timestamp": "2026-12-11T05:10:00Z", "age_seconds": 1200},
+                    "funds_block": {"status": "PENDING_CHECK", "attempts": 0},
+                    "dispatch": {"status": "PENDING", "attempts": 0},
+                    "bank_response": {"shipped_count": 0, "reconciled_with_statement_count": 0, "reversed_count": 0},
+                },
+                "spar_lookup": {"entitled_total": 22, "entitled_resolved": 11, "entitled_unresolved": 11},
+            },
+            sponsor_bank_info={"configured": False},
+            user_tz="Asia/Kolkata",
+            now=now,
+        )
+        pmh.assert_no_pii_in_payload(p_nobank)
+        s4 = p_nobank["steps"][3]
+        self.assertEqual(s4["status"], "Needs attention")
+        self.assertEqual(
+            s4["summary"],
+            "The sponsor bank is not set up for this programme. Ask your administrator to complete the bank setup, then create a new cycle.",
+        )
+
+        # Case B: 0 of 22 accounts in SPAR -> Step 3, Step 5, and grey Step 6 Nothing to reconcile
+        p_zero = pmh.build_monitoring_payload(
+            benefit_type="CASH_DIGITAL",
+            measurement_unit="UGX",
+            cycle_meta={
+                "program_name": "Refugee Individual Cash Assistance Program",
+                "cycle_name": "Cycle 6",
+                "approval_status": "APPROVED",
+                "eligibility_status": "complete",
+                "entitlement_status": "complete",
+                "envelope_status": "complete",
+                "batch_status": "complete",
+                "beneficiary_count": 73,
+                "entitlement_count": 22,
+                "last_update": "2026-12-11T05:00:00Z",
+            },
+            envelopes=[{"envelope_id": "env-zero-1", "number_of_beneficiaries": 73, "total_disbursement_quantity": 22000.0}],
+            batch_payloads=[[{"entitlement": 1000.0}] * 22 + [{"entitlement": 0.0}] * 51],
+            bridge_statuses=[{"funds_available_with_bank": "FUNDS_AVAILABLE", "funds_blocked_with_bank": "FUNDS_BLOCK_SUCCESS"}],
+            bridge_monitoring_summary={
+                "cash_stages": {
+                    "account_lookup": {"status": "PROCESSED", "attempts": 1, "timestamp": "2026-12-11T05:05:00Z"},
+                    "funds_check": {"status": "FUNDS_AVAILABLE", "attempts": 1, "timestamp": "2026-12-11T05:06:00Z"},
+                    "funds_block": {"status": "FUNDS_BLOCK_SUCCESS", "attempts": 1, "timestamp": "2026-12-11T05:07:00Z"},
+                    "dispatch": {"status": "PROCESSED", "attempts": 1, "timestamp": "2026-12-11T05:08:00Z"},
+                    "bank_response": {"shipped_count": 0, "reconciled_with_statement_count": 0, "reversed_count": 0},
+                },
+                "spar_lookup": {"entitled_total": 22, "entitled_resolved": 0, "entitled_unresolved": 22, "zero_quantity_total": 51},
+            },
+            sponsor_bank_info={"configured": True, "bank_name": "Stanbic Bank Uganda (Demo)", "account_number": "1000000001"},
+            user_tz="Asia/Kolkata",
+            now=now,
+        )
+        pmh.assert_no_pii_in_payload(p_zero)
+        self.assertEqual(p_zero["steps"][2]["status"], "Done")
+        self.assertIn("0 of 22 entitled accounts found; none registered in SPAR yet.", p_zero["steps"][2]["summary"])
+        self.assertEqual(p_zero["steps"][4]["status"], "Done")
+        self.assertIn("none of the 22 entitled people have a registered bank account", p_zero["steps"][4]["summary"])
+        s6 = p_zero["steps"][5]
+        self.assertEqual(s6["status"], "Nothing to reconcile")
+        self.assertEqual(s6["tone"], "muted")
+        self.assertIn("Nothing to reconcile (0 payments sent, so no bank statement is expected)", s6["summary"])
+
 
 if __name__ == "__main__":
     unittest.main()

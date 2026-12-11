@@ -1077,21 +1077,27 @@ class G2PBgtaskSummaryWizardRefugee(models.TransientModel):
     def _get_sponsor_bank_info(self):
         self.ensure_one()
         if not self.program_id:
-            return {}
+            return {"configured": False}
         try:
-            link = (
+            links = (
                 self.env["g2p.warehouse.program.benefit.codes"]
                 .sudo()
-                .search([("program_id", "=", self.program_id.id)], limit=1)
+                .search([("program_id", "=", self.program_id.id)])
             )
-            if link and link.warehouse_id and getattr(link.warehouse_id, "is_sponsor_bank", False):
-                return {
-                    "bank_name": link.warehouse_id.name,
-                    "account_number": getattr(link.warehouse_id, "account_number", "") or "",
-                }
+            for link in links:
+                if link.warehouse_id and getattr(link.warehouse_id, "is_sponsor_bank", False):
+                    add_info = (getattr(link, "additional_info", "") or "").strip()
+                    acct_num = (getattr(link.warehouse_id, "account_number", "") or "").strip()
+                    if add_info or acct_num:
+                        return {
+                            "configured": True,
+                            "bank_name": link.warehouse_id.name,
+                            "account_number": acct_num or add_info,
+                        }
+            return {"configured": False}
         except Exception:
             pass
-        return {}
+        return {"configured": False}
 
     def get_monitoring_payload(self, force_refresh=False):
         self.ensure_one()
