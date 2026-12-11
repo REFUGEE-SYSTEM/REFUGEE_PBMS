@@ -30,7 +30,11 @@ fi
 
 python3 - <<'PY'
 import json
+import os
 import urllib.request
+
+for k in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"):
+    os.environ.pop(k, None)
 
 env = {}
 with open(".env") as f:
