@@ -86,23 +86,43 @@ if [[ -f "$ROOT_DIR/Refugee-G2P-Bridge/scripts/create-delivery-confirmations-sum
     bash -c "cd '$ROOT_DIR/Refugee-G2P-Bridge' && bash scripts/create-delivery-confirmations-summary-view.sh"
 fi
 
-# 4. Seed SPAR demo accounts
-run_step "spar:seed-demo" "cd $ROOT_DIR/Refugee-SPAR && SEED_FROM_FIXTURE=true bash scripts/seed-demo.sh" \
-  bash -c "cd '$ROOT_DIR/Refugee-SPAR' && { grep -qE '^REGISTRY_RO_DSN=.+' .env 2>/dev/null || export SEED_FROM_FIXTURE=true; } && bash scripts/seed-demo.sh"
+# 4. Grant PBMS read-only access on Registry (needed by PBMS and SPAR seeding)
+if [[ -f "$ROOT_DIR/Refugee-PBMS/scripts/grant-registry-readonly.sh" ]]; then
+  REG_PROJ="$(grep -E '^COMPOSE_PROJECT_NAME=' "$ROOT_DIR/Refugee-Registry/.env" | tail -n 1 | cut -d= -f2- | tr -d '"' | tr -d "'" || true)"
+  REG_PROJ="${REG_PROJ:-refugee-registry}"
+  run_step "pbms:grant-registry-readonly.sh" "cd $ROOT_DIR/Refugee-PBMS && bash scripts/grant-registry-readonly.sh $REG_PROJ" \
+    bash -c "cd '$ROOT_DIR/Refugee-PBMS' && bash scripts/grant-registry-readonly.sh '$REG_PROJ'"
+fi
 
-# 5. Seed PBMS programmes + Uganda master data + sponsor bank configuration
+# 5. Seed SPAR demo accounts using Registry read-only connection for this stack
+run_step "spar:seed-demo" "cd $ROOT_DIR/Refugee-SPAR && bash scripts/seed-demo.sh" \
+  bash -c '
+    set -euo pipefail
+    ROOT_DIR="$1"
+    read_kv() { grep -E "^${2}=" "$1" 2>/dev/null | tail -n 1 | cut -d= -f2- | tr -d "\"" | tr -d "\x27" || true; }
+    SR_USER="$(read_kv "$ROOT_DIR/Refugee-PBMS/.env" PBMS_SR_DB_USER)"
+    SR_USER="${SR_USER:-pbms_reader}"
+    SR_PASS="$(read_kv "$ROOT_DIR/Refugee-PBMS/.env" PBMS_SR_DB_PASSWORD)"
+    SR_DB="$(read_kv "$ROOT_DIR/Refugee-PBMS/.env" PBMS_SR_DB_NAME)"
+    SR_DB="${SR_DB:-refugee_registry_db}"
+    REG_PORT="$(read_kv "$ROOT_DIR/Refugee-Registry/.env" REFUGEE_POSTGRES_PORT)"
+    REG_PORT="${REG_PORT:-5535}"
+    cd "$ROOT_DIR/Refugee-SPAR"
+    if [[ -n "$SR_PASS" ]]; then
+      REGISTRY_RO_DSN="postgresql://${SR_USER}:${SR_PASS}@172.17.0.1:${REG_PORT}/${SR_DB}" bash scripts/seed-demo.sh
+    else
+      bash scripts/seed-demo.sh
+    fi
+  ' _ "$ROOT_DIR"
+
+# 6. Seed PBMS programmes + Uganda master data + sponsor bank configuration
 run_step "pbms:seed-programs" "cd $ROOT_DIR/Refugee-PBMS && bash scripts/seed-programs.sh" \
   bash -c "cd '$ROOT_DIR/Refugee-PBMS' && bash scripts/seed-programs.sh"
 
-# 6. Read-only cross-DB grants (Bridge -> PBMS/Registry, PBMS -> Registry, Dashboard -> all)
+# 7. Remaining read-only cross-DB grants (Bridge -> PBMS/Registry, Dashboard -> all)
 if [[ -f "$ROOT_DIR/Refugee-G2P-Bridge/scripts/grant-bridge-readonly.sh" ]]; then
   run_step "bridge:grant-bridge-readonly.sh" "cd $ROOT_DIR/Refugee-G2P-Bridge && bash scripts/grant-bridge-readonly.sh" \
     bash -c "cd '$ROOT_DIR/Refugee-G2P-Bridge' && bash scripts/grant-bridge-readonly.sh"
-fi
-
-if [[ -f "$ROOT_DIR/Refugee-PBMS/scripts/grant-registry-readonly.sh" ]]; then
-  run_step "pbms:grant-registry-readonly.sh" "cd $ROOT_DIR/Refugee-PBMS && bash scripts/grant-registry-readonly.sh" \
-    bash -c "cd '$ROOT_DIR/Refugee-PBMS' && bash scripts/grant-registry-readonly.sh"
 fi
 
 for gs in grant-dashboard-readonly.sh grant-beneficiaries-readonly.sh grant-dashboard-deliveries.sh; do
