@@ -100,10 +100,16 @@ run_step "spar:seed-demo" "cd $ROOT_DIR/Refugee-SPAR && bash scripts/seed-demo.s
     set -euo pipefail
     ROOT_DIR="$1"
     read_kv() {
-      python3 -c 'import sys; p,k=sys.argv[1],sys.argv[2]
-for l in open(p):
-  if l.startswith(k+"="): v=l.split("=",1)[1].strip().strip("\x27\"")
-print(v if "v" in locals() else "")' "$1" "$2" 2>/dev/null || true
+      python3 - "$1" "$2" <<'PY' 2>/dev/null || true
+import sys
+p, k = sys.argv[1], sys.argv[2]
+val = ""
+with open(p, encoding="utf-8") as f:
+    for l in f:
+        if l.startswith(k + "="):
+            val = l.split("=", 1)[1].strip().strip("\x27\"")
+print(val)
+PY
     }
     SR_USER="$(read_kv "$ROOT_DIR/Refugee-PBMS/.env" PBMS_SR_DB_USER)"
     SR_USER="${SR_USER:-pbms_reader}"
