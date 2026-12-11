@@ -230,3 +230,6 @@ for spec in PROGRAMS:
         )
         print(f"[seed-programs] Workflow stage {st['cycle_type']} #{st['stage_number']} ({st['stage_name']}) id={wf_id} (created={created_wf})")
 PY
+
+# Ensure Uganda sponsor bank links (g2p.warehouse.program.benefit.codes) are populated now that programmes exist.
+"$ROOT_DIR/scripts/seed-uganda-master-data.sh"

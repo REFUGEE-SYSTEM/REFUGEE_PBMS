@@ -61,6 +61,8 @@ pw = os.environ["ODOO_PASS"]
 dry_run = os.environ["DRY_RUN"] == "1"
 
 TARGET_INFO = "#ACCOUNT#1000000001#BRANCH#MAIN#TYPE#CHECKING"
+PROG_MNEMONIC = os.environ.get("PROGRAM_MNEMONIC", "Refugee Individual Cash Assistance Program")
+BENEFIT_MNEMONIC = os.environ.get("BENEFIT_MNEMONIC", "INDIVIDUAL_CASH")
 
 def extract(tag, data):
     if not data or f"#{tag}#" not in data:
@@ -77,24 +79,66 @@ if not uid:
     raise SystemExit("ERROR: Odoo XML-RPC authentication failed")
 models = xmlrpc.client.ServerProxy(f"{url}/xmlrpc/2/object")
 
+progs = models.execute_kw(
+    db, uid, pw,
+    "g2p.program.definition",
+    "search_read",
+    [[("program_mnemonic", "ilike", PROG_MNEMONIC)], ["id", "program_mnemonic"]],
+    {"limit": 1},
+)
+if not progs:
+    raise SystemExit(f"ERROR: Programme matching '{PROG_MNEMONIC}' not found")
+prog_id = progs[0]["id"]
+
+bcs = models.execute_kw(
+    db, uid, pw,
+    "g2p.benefit.codes",
+    "search_read",
+    [[("benefit_mnemonic", "=", BENEFIT_MNEMONIC)], ["id", "benefit_mnemonic"]],
+    {"limit": 1},
+)
+if not bcs:
+    raise SystemExit(f"ERROR: Benefit code '{BENEFIT_MNEMONIC}' not found")
+bc_id = bcs[0]["id"]
+
 rows = models.execute_kw(
     db, uid, pw,
     "g2p.warehouse.program.benefit.codes",
     "search_read",
-    [[("program_id", "=", 8), ("benefit_code_id", "=", 6)], ["id", "warehouse_id", "warehouse_mnemonic", "additional_info"]],
+    [[("program_id", "=", prog_id), ("benefit_code_id", "=", bc_id)], ["id", "warehouse_id", "warehouse_mnemonic", "additional_info"]],
 )
 
-counts = {"updated": 0, "skipped": 0, "dry_run": 0}
+counts = {"created": 0, "updated": 0, "skipped": 0, "dry_run": 0}
+if not rows:
+    banks = models.execute_kw(
+        db, uid, pw,
+        "g2p.warehouse",
+        "search_read",
+        [[("is_sponsor_bank", "=", True)], ["id", "warehouse_mnemonic"]],
+    )
+    for b in banks:
+        if dry_run:
+            print(f"[fix-cash-bank] Sponsor bank {b.get('warehouse_mnemonic')}: WOULD create link with additional_info")
+            counts["dry_run"] += 1
+        else:
+            new_id = models.execute_kw(
+                db, uid, pw,
+                "g2p.warehouse.program.benefit.codes",
+                "create",
+                [{"program_id": prog_id, "benefit_code_id": bc_id, "warehouse_id": b["id"], "additional_info": TARGET_INFO}],
+            )
+            print(f"[fix-cash-bank] Created link id={new_id} ({b.get('warehouse_mnemonic')}) with additional_info")
+            counts["created"] += 1
+
 for r in rows:
     rid = r["id"]
     cur = r.get("additional_info") or ""
-    if cur.strip():
-        valid = is_valid_info(cur)
-        print(f"[fix-cash-bank] Row id={rid} ({r.get('warehouse_mnemonic')}): skipped (non-empty, valid={valid})")
+    if cur.strip() and is_valid_info(cur):
+        print(f"[fix-cash-bank] Row id={rid} ({r.get('warehouse_mnemonic')}): skipped (already valid)")
         counts["skipped"] += 1
         continue
     if dry_run:
-        print(f"[fix-cash-bank] Row id={rid} ({r.get('warehouse_mnemonic')}): WOULD update additional_info (ending in 0001)")
+        print(f"[fix-cash-bank] Row id={rid} ({r.get('warehouse_mnemonic')}): WOULD update additional_info")
         counts["dry_run"] += 1
     else:
         models.execute_kw(
@@ -103,10 +147,10 @@ for r in rows:
             "write",
             [[rid], {"additional_info": TARGET_INFO}],
         )
-        print(f"[fix-cash-bank] Row id={rid} ({r.get('warehouse_mnemonic')}): updated additional_info (ending in 0001)")
+        print(f"[fix-cash-bank] Row id={rid} ({r.get('warehouse_mnemonic')}): updated additional_info")
         counts["updated"] += 1
 
-print(f"[fix-cash-bank] PBMS summary: updated={counts['updated']}, skipped={counts['skipped']}, dry_run={counts['dry_run']}")
+print(f"[fix-cash-bank] PBMS summary: created={counts['created']}, updated={counts['updated']}, skipped={counts['skipped']}, dry_run={counts['dry_run']}")
 PY
 
 echo "[fix-cash-bank] Checking Bridge stuck envelope 691afb91..."
