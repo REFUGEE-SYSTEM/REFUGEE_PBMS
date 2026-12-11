@@ -87,8 +87,8 @@ if [[ -f "$ROOT_DIR/Refugee-G2P-Bridge/scripts/create-delivery-confirmations-sum
 fi
 
 # 4. Seed SPAR demo accounts
-run_step "spar:seed-demo" "cd $ROOT_DIR/Refugee-SPAR && bash scripts/seed-demo.sh" \
-  bash -c "cd '$ROOT_DIR/Refugee-SPAR' && bash scripts/seed-demo.sh"
+run_step "spar:seed-demo" "cd $ROOT_DIR/Refugee-SPAR && SEED_FROM_FIXTURE=true bash scripts/seed-demo.sh" \
+  bash -c "cd '$ROOT_DIR/Refugee-SPAR' && { grep -qE '^REGISTRY_RO_DSN=.+' .env 2>/dev/null || export SEED_FROM_FIXTURE=true; } && bash scripts/seed-demo.sh"
 
 # 5. Seed PBMS programmes + Uganda master data + sponsor bank configuration
 run_step "pbms:seed-programs" "cd $ROOT_DIR/Refugee-PBMS && bash scripts/seed-programs.sh" \
