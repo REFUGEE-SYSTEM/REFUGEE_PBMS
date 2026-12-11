@@ -94,7 +94,17 @@ run_step "spar:seed-demo" "cd $ROOT_DIR/Refugee-SPAR && SEED_FROM_FIXTURE=true b
 run_step "pbms:seed-programs" "cd $ROOT_DIR/Refugee-PBMS && bash scripts/seed-programs.sh" \
   bash -c "cd '$ROOT_DIR/Refugee-PBMS' && bash scripts/seed-programs.sh"
 
-# 6. Dashboard read-only grants
+# 6. Read-only cross-DB grants (Bridge -> PBMS/Registry, PBMS -> Registry, Dashboard -> all)
+if [[ -f "$ROOT_DIR/Refugee-G2P-Bridge/scripts/grant-bridge-readonly.sh" ]]; then
+  run_step "bridge:grant-bridge-readonly.sh" "cd $ROOT_DIR/Refugee-G2P-Bridge && bash scripts/grant-bridge-readonly.sh" \
+    bash -c "cd '$ROOT_DIR/Refugee-G2P-Bridge' && bash scripts/grant-bridge-readonly.sh"
+fi
+
+if [[ -f "$ROOT_DIR/Refugee-PBMS/scripts/grant-registry-readonly.sh" ]]; then
+  run_step "pbms:grant-registry-readonly.sh" "cd $ROOT_DIR/Refugee-PBMS && bash scripts/grant-registry-readonly.sh" \
+    bash -c "cd '$ROOT_DIR/Refugee-PBMS' && bash scripts/grant-registry-readonly.sh"
+fi
+
 for gs in grant-dashboard-readonly.sh grant-beneficiaries-readonly.sh grant-dashboard-deliveries.sh; do
   if [[ -f "$ROOT_DIR/Refugee-Dashboard/scripts/$gs" ]]; then
     if [[ "$gs" == "grant-beneficiaries-readonly.sh" ]]; then
