@@ -120,7 +120,7 @@ PY
     REG_PORT="${REG_PORT:-5535}"
     cd "$ROOT_DIR/Refugee-SPAR"
     if [[ -n "$SR_PASS" ]]; then
-      REGISTRY_RO_DSN="postgresql://${SR_USER}:${SR_PASS}@172.17.0.1:${REG_PORT}/${SR_DB}" bash scripts/seed-demo.sh
+      REGISTRY_RO_DSN="postgresql://${SR_USER}:${SR_PASS}@host.docker.internal:${REG_PORT}/${SR_DB}" bash scripts/seed-demo.sh
     else
       bash scripts/seed-demo.sh
     fi

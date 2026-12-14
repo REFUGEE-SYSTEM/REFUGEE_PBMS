@@ -9,10 +9,10 @@ WORKDIR /app
 
 RUN pip install --upgrade pip setuptools && \
     pip install --no-cache-dir \
-        "greenlet" \
-        "jinja2" \
-        "packaging" \
-        "psycopg[binary]" \
+        "greenlet==3.5.6" \
+        "jinja2==3.1.6" \
+        "packaging==26.4" \
+        "psycopg[binary]==3.3.9" \
         "openg2p-fastapi-common==1.1.6" \
         "openg2p-fastapi-auth==1.1.6" \
         "openg2p-fastapi-auth-models==1.1.6"

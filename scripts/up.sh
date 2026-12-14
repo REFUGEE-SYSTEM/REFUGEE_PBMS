@@ -24,7 +24,7 @@ source .env
 set +a
 
 echo "[up] Ensuring Keycloak realm, roles, and OIDC client exist ..."
-python3 ./scripts/setup-keycloak.py --optional
+python3 ./scripts/setup-keycloak.py
 
 set -a
 # shellcheck disable=SC1091
@@ -119,7 +119,7 @@ SQL
 
 if docker ps --filter "label=com.docker.compose.project=refugee-registry" --filter "label=com.docker.compose.service=postgres" -q | grep -q .; then
   echo "[up] Granting read-only access on Refugee-Registry Postgres ..."
-  ./scripts/grant-registry-readonly.sh || true
+  bash ./scripts/grant-registry-readonly.sh
 fi
 
 echo "[up] Building and starting all Refugee-PBMS services ..."
